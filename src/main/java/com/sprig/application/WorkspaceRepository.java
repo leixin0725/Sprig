@@ -1,0 +1,21 @@
+package com.sprig.application;
+
+import com.sprig.domain.TopicNode;
+import com.sprig.domain.Workspace;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 工作区持久化仓储端口。
+ */
+public interface WorkspaceRepository {
+
+    void createWithRootNode(Workspace workspace, TopicNode rootNode);
+
+    List<Workspace> findAllOrderByUpdatedDesc();
+
+    Optional<Workspace> findById(String workspaceId);
+
+    void touchUpdatedAt(String workspaceId);
+}

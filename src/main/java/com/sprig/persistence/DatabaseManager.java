@@ -1,0 +1,109 @@
+package com.sprig.persistence;
+
+import com.sprig.application.SprigException;
+import org.sqlite.SQLiteConfig;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.Objects;
+
+/**
+ * SQLite 数据库连接与结构初始化管理器。
+ */
+public final class DatabaseManager {
+
+    private final String jdbcUrl;
+    private final SQLiteConfig sqliteConfig;
+
+    public DatabaseManager(Path dbPath) {
+        Objects.requireNonNull(dbPath, "dbPath must not be null");
+        Path parent = dbPath.toAbsolutePath().getParent();
+        if (parent != null) {
+            try {
+                Files.createDirectories(parent);
+            } catch (IOException ex) {
+                throw new SprigException("无法创建数据库目录: " + parent, ex);
+            }
+        }
+        this.jdbcUrl = "jdbc:sqlite:" + dbPath.toAbsolutePath();
+        this.sqliteConfig = new SQLiteConfig();
+        this.sqliteConfig.enforceForeignKeys(true);
+        this.sqliteConfig.setBusyTimeout(5000);
+    }
+
+    public Connection openConnection() throws SQLException {
+        return DriverManager.getConnection(jdbcUrl, sqliteConfig.toProperties());
+    }
+
+    public void initializeSchema() {
+        try (Connection conn = openConnection(); Statement stmt = conn.createStatement()) {
+            stmt.execute("PRAGMA journal_mode = WAL;");
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS workspaces (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        name TEXT NOT NULL,
+                        root_rel_path TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    """);
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS nodes (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        workspace_id TEXT NOT NULL,
+                        parent_id TEXT,
+                        title TEXT NOT NULL,
+                        dir_rel_path TEXT NOT NULL,
+                        fork_source_message_id TEXT,
+                        fork_intent TEXT,
+                        archived INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+                        FOREIGN KEY (parent_id) REFERENCES nodes(id) ON DELETE CASCADE
+                    );
+                    """);
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS chat_messages (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        node_id TEXT NOT NULL,
+                        request_id TEXT,
+                        role TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        error_message TEXT,
+                        seq INTEGER NOT NULL,
+                        created_at TEXT NOT NULL,
+                        FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE CASCADE
+                    );
+                    """);
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS chat_requests (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        workspace_id TEXT NOT NULL,
+                        node_id TEXT NOT NULL,
+                        user_message_id TEXT NOT NULL,
+                        assistant_message_id TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        error_message TEXT,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+                        FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE CASCADE,
+                        FOREIGN KEY (user_message_id) REFERENCES chat_messages(id) ON DELETE CASCADE,
+                        FOREIGN KEY (assistant_message_id) REFERENCES chat_messages(id) ON DELETE CASCADE
+                    );
+                    """);
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_nodes_workspace ON nodes(workspace_id);");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_messages_node_seq ON chat_messages(node_id, seq);");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_requests_node_status ON chat_requests(node_id, status);");
+        } catch (SQLException ex) {
+            throw new SprigException("初始化数据库表结构失败", ex);
+        }
+    }
+}
