@@ -1,0 +1,211 @@
+package com.sprig.application;
+
+import com.sprig.domain.ChatMessage;
+import com.sprig.domain.ContextReference;
+import com.sprig.domain.ContextSourceReport;
+import com.sprig.domain.MessageRole;
+import com.sprig.domain.ReferenceTargetType;
+import com.sprig.domain.TopicNode;
+import com.sprig.persistence.NioWorkspaceStorage;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * 组合式上下文构建器：依据确定性规则、预算、去重与混合加载策略组装初始请求。
+ */
+public final class ContextAssemblyService {
+
+    public static final int TOTAL_CONTEXT_CHAR_BUDGET = 12_000;
+    public static final int SHORT_FILE_CHAR_LIMIT = 2_500;
+    public static final int RECENT_HISTORY_MESSAGES = 16;
+
+    public record AssembledContext(
+            String systemPrompt,
+            List<ChatMessage> recentHistory,
+            List<ContextSourceReport> sources,
+            int totalChars,
+            int budgetChars
+    ) {
+    }
+
+    private final NodeRepository nodeRepository;
+    private final ReferenceRepository referenceRepository;
+    private final WorkspaceFileService fileService;
+
+    public ContextAssemblyService(
+            NodeRepository nodeRepository,
+            ReferenceRepository referenceRepository,
+            WorkspaceFileService fileService) {
+        this.nodeRepository = Objects.requireNonNull(nodeRepository);
+        this.referenceRepository = Objects.requireNonNull(referenceRepository);
+        this.fileService = Objects.requireNonNull(fileService);
+    }
+
+    public AssembledContext assemble(
+            String workspaceId,
+            String nodeId,
+            List<ChatMessage> fullHistory,
+            List<ContextReference> temporaryReferences) {
+        TopicNode current = nodeRepository.findById(nodeId)
+                .orElseThrow(() -> new SprigException("话题节点不存在: " + nodeId));
+
+        StringBuilder sys = new StringBuilder();
+        List<ContextSourceReport> sources = new ArrayList<>();
+        Set<String> loadedKeys = new LinkedHashSet<>();
+
+        sys.append("""
+                你是 Sprig 树状工作台中的中文思考与协作助手。
+                工作规范：
+                1. 你可以通过工具检索工作区有效话题与文件（search_workspace、list_workspace_files、read_workspace_file、read_node_messages），必要时创建或更新文本文件（write_workspace_file），或在出现明确新分支方向时调用 propose_branch 提出建议（由用户确认是否建枝）。
+                2. 维护本节点认知文件（%s/cognition.md）时，请明确区分【已确认决策】、【资料依据】与【暂定假设】，没有实质变化时不必改写。
+                3. 检索到的旧分支或他人观点仅作为参考资料，不能直接当作当前分支的既定结论；若资料因长度或权限未能充分读取，请明确告知用户或调用工具继续读取。
+                """.formatted(current.dirRelativePath()));
+
+        // 分叉起因提示
+        if (current.forkSourceMessageId() != null || (current.forkIntent() != null && !current.forkIntent().isBlank())) {
+            String forkNote = "\n## 分叉背景线索\n- 本话题由历史提问改写建枝而来，旧分支在该改写点之后的回答不作为当前分支结论。"
+                    + (current.forkIntent() != null && !current.forkIntent().isBlank()
+                            ? "\n- 分叉意图：" + current.forkIntent()
+                            : "")
+                    + "\n";
+            sys.append(forkNote);
+            sources.add(new ContextSourceReport("分叉线索", "fork:" + current.id(), "INLINE", forkNote.length(), "仅提供背景线索"));
+        }
+
+        int remaining = Math.max(0, TOTAL_CONTEXT_CHAR_BUDGET - sys.length());
+
+        // 1. 显式引用（临时引用优先，其次固定引用）
+        List<ContextReference> explicitRefs = new ArrayList<>();
+        if (temporaryReferences != null) {
+            explicitRefs.addAll(temporaryReferences);
+        }
+        explicitRefs.addAll(referenceRepository.findByNodeId(nodeId));
+
+        for (ContextReference ref : explicitRefs) {
+            remaining = appendReference(workspaceId, ref, sys, sources, loadedKeys, remaining);
+        }
+
+        // 2. 推荐本节点认知文件
+        String selfCogPath = current.dirRelativePath() + "/" + NioWorkspaceStorage.COGNITION_FILE_NAME;
+        remaining = appendFileSource(
+                workspaceId, "本节点认知 (" + current.title() + ")", selfCogPath, true, sys, sources, loadedKeys, remaining);
+
+        // 3. 推荐直接父节点认知文件（不递归祖先）
+        if (current.parentId() != null) {
+            TopicNode parent = nodeRepository.findById(current.parentId()).orElse(null);
+            if (parent != null && !parent.archived()) {
+                String parentCogPath = parent.dirRelativePath() + "/" + NioWorkspaceStorage.COGNITION_FILE_NAME;
+                remaining = appendFileSource(
+                        workspaceId, "父节点认知 (" + parent.title() + ")", parentCogPath, true, sys, sources, loadedKeys, remaining);
+            }
+        }
+
+        // 4. 截取近期本节点历史（受消息条数与剩余字符预算约束）
+        List<ChatMessage> recent = selectRecentHistory(fullHistory, remaining);
+        int historyChars = recent.stream().mapToInt(m -> m.content().length()).sum();
+        sources.add(new ContextSourceReport(
+                "近期本节点对话", "history:" + nodeId, "RECENT_" + recent.size(), historyChars, "共 " + recent.size() + " 条"));
+
+        int totalChars = sys.length() + historyChars;
+        return new AssembledContext(sys.toString(), recent, List.copyOf(sources), totalChars, TOTAL_CONTEXT_CHAR_BUDGET);
+    }
+
+    private int appendReference(
+            String workspaceId,
+            ContextReference ref,
+            StringBuilder sys,
+            List<ContextSourceReport> sources,
+            Set<String> loadedKeys,
+            int remaining) {
+        if (ref.targetType() == ReferenceTargetType.FILE) {
+            String label = "[" + ref.scope().name() + "] 文件引用: " + ref.displayLabel();
+            return appendFileSource(workspaceId, label, ref.targetRef(), false, sys, sources, loadedKeys, remaining);
+        }
+
+        // NODE 类型引用：优先载入目标节点认知文件
+        String nodeKey = "node:" + ref.targetRef();
+        if (!loadedKeys.add(nodeKey)) {
+            sources.add(new ContextSourceReport(ref.displayLabel(), nodeKey, "DEDUPLICATED", 0, "已去重跳过"));
+            return remaining;
+        }
+        TopicNode target = nodeRepository.findById(ref.targetRef()).orElse(null);
+        if (target == null || target.archived() || !target.workspaceId().equals(workspaceId)) {
+            String warn = "\n[引用不可用] 话题节点「" + ref.displayLabel() + "」已归档、删除或不可访问，未加载。\n";
+            sys.append(warn);
+            sources.add(new ContextSourceReport(ref.displayLabel(), nodeKey, "UNAVAILABLE", warn.length(), "节点已归档或不存在"));
+            return Math.max(0, remaining - warn.length());
+        }
+        String cogPath = target.dirRelativePath() + "/" + NioWorkspaceStorage.COGNITION_FILE_NAME;
+        String label = "[" + ref.scope().name() + "] 节点认知引用: " + target.title();
+        int after = appendFileSource(workspaceId, label, cogPath, false, sys, sources, loadedKeys, remaining);
+        String hint = "（如需查阅该节点原始对话，可调用 read_node_messages，nodeId=" + target.id() + "）\n";
+        sys.append(hint);
+        return Math.max(0, after - hint.length());
+    }
+
+    private int appendFileSource(
+            String workspaceId,
+            String label,
+            String relativePath,
+            boolean cognitionRecommended,
+            StringBuilder sys,
+            List<ContextSourceReport> sources,
+            Set<String> loadedKeys,
+            int remaining) {
+        String key = "file:" + relativePath;
+        if (!loadedKeys.add(key)) {
+            sources.add(new ContextSourceReport(label, key, "DEDUPLICATED", 0, "已去重跳过"));
+            return remaining;
+        }
+        String content;
+        try {
+            content = fileService.readTextFile(workspaceId, relativePath);
+        } catch (SprigException ex) {
+            String warn = "\n[资料不可访问] " + label + " (" + relativePath + "): " + ex.getMessage() + "\n";
+            sys.append(warn);
+            sources.add(new ContextSourceReport(label, key, "UNAVAILABLE", warn.length(), ex.getMessage()));
+            return Math.max(0, remaining - warn.length());
+        }
+
+        int len = content.length();
+        boolean shortEnough = len <= SHORT_FILE_CHAR_LIMIT && len + 120 <= remaining;
+        if (shortEnough) {
+            String block = "\n## " + label + " (" + relativePath + ")\n" + content + "\n";
+            sys.append(block);
+            sources.add(new ContextSourceReport(label, key, "FULL_INLINE", block.length(), "短文件直接注入"));
+            return Math.max(0, remaining - block.length());
+        } else {
+            String entry = "\n## " + label + " (长文件未全文载入)\n- 路径: `" + relativePath + "`，总长度 "
+                    + len + " 字符（当前剩余预算 " + remaining + " 字符）。\n- 请按需调用 `read_workspace_file` 读取后再作答，切勿假装已读完。\n";
+            sys.append(entry);
+            String mode = cognitionRecommended ? "BUDGET_SKIPPED" : "ENTRY_ONLY";
+            sources.add(new ContextSourceReport(label, key, mode, entry.length(), "超出短文件阈值或预算，仅提供读取入口"));
+            return Math.max(0, remaining - entry.length());
+        }
+    }
+
+    private static List<ChatMessage> selectRecentHistory(List<ChatMessage> fullHistory, int remainingBudget) {
+        if (fullHistory == null || fullHistory.isEmpty()) {
+            return List.of();
+        }
+        List<ChatMessage> valid = fullHistory.stream()
+                .filter(m -> m.role() == MessageRole.USER || (m.role() == MessageRole.ASSISTANT && !m.content().isBlank()))
+                .toList();
+        List<ChatMessage> selected = new ArrayList<>();
+        int used = 0;
+        for (int i = valid.size() - 1; i >= 0 && selected.size() < RECENT_HISTORY_MESSAGES; i--) {
+            ChatMessage msg = valid.get(i);
+            int msgLen = msg.content().length();
+            if (!selected.isEmpty() && used + msgLen > Math.max(1500, remainingBudget)) {
+                break;
+            }
+            selected.addFirst(msg);
+            used += msgLen;
+        }
+        return List.copyOf(selected);
+    }
+}

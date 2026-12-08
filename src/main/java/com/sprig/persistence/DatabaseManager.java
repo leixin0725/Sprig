@@ -99,9 +99,21 @@ public final class DatabaseManager {
                         FOREIGN KEY (assistant_message_id) REFERENCES chat_messages(id) ON DELETE CASCADE
                     );
                     """);
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS node_references (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        node_id TEXT NOT NULL,
+                        target_type TEXT NOT NULL,
+                        target_ref TEXT NOT NULL,
+                        display_label TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE CASCADE
+                    );
+                    """);
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_nodes_workspace ON nodes(workspace_id);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_messages_node_seq ON chat_messages(node_id, seq);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_requests_node_status ON chat_requests(node_id, status);");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_references_node ON node_references(node_id);");
         } catch (SQLException ex) {
             throw new SprigException("初始化数据库表结构失败", ex);
         }
