@@ -223,6 +223,53 @@ public final class SqliteMessageRepository implements MessageRepository {
         }
     }
 
+    @Override
+    public void copyMessagesBefore(String sourceNodeId, String targetNodeId, String stopBeforeMessageId) {
+        List<ChatMessage> sourceMessages = findByNodeId(sourceNodeId);
+        List<ChatMessage> toCopy = new ArrayList<>();
+        for (ChatMessage msg : sourceMessages) {
+            if (msg.id().equals(stopBeforeMessageId)) {
+                break;
+            }
+            if (msg.role() == MessageRole.USER || (msg.role() == MessageRole.ASSISTANT && !msg.content().isBlank())) {
+                toCopy.add(msg);
+            }
+        }
+        if (toCopy.isEmpty()) {
+            return;
+        }
+        String insertMsg = """
+                INSERT INTO chat_messages(id, node_id, request_id, role, content, status, error_message, seq, created_at)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
+        try (Connection conn = databaseManager.openConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement stmt = conn.prepareStatement(insertMsg)) {
+                long seq = 1;
+                for (ChatMessage msg : toCopy) {
+                    ChatMessage cloned = new ChatMessage(
+                            "msg-" + java.util.UUID.randomUUID(),
+                            targetNodeId,
+                            null,
+                            msg.role(),
+                            msg.content(),
+                            RequestStatus.COMPLETED,
+                            null,
+                            msg.createdAt());
+                    bindMessage(stmt, cloned, seq++);
+                    stmt.addBatch();
+                }
+                stmt.executeBatch();
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            }
+        } catch (SQLException ex) {
+            throw new SprigException("复制分叉前历史消息失败", ex);
+        }
+    }
+
     private static void bindMessage(PreparedStatement stmt, ChatMessage msg, long seq) throws SQLException {
         stmt.setString(1, msg.id());
         stmt.setString(2, msg.nodeId());

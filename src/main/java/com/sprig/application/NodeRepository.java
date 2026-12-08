@@ -18,5 +18,11 @@ public interface NodeRepository {
 
     List<TopicNode> findByWorkspaceId(String workspaceId);
 
+    List<TopicNode> findActiveByWorkspaceId(String workspaceId);
+
     void updateTitle(String nodeId, String title);
+
+    void setArchived(List<String> nodeIds, boolean archived);
+
+    void deleteByIds(List<String> nodeIds);
 }

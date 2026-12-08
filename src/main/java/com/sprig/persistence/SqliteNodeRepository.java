@@ -104,6 +104,24 @@ public final class SqliteNodeRepository implements NodeRepository {
     }
 
     @Override
+    public List<TopicNode> findActiveByWorkspaceId(String workspaceId) {
+        String sql = SELECT_COLS + " WHERE workspace_id = ? AND archived = 0 ORDER BY created_at ASC";
+        List<TopicNode> nodes = new ArrayList<>();
+        try (Connection conn = databaseManager.openConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, workspaceId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    nodes.add(mapRow(rs));
+                }
+            }
+            return nodes;
+        } catch (SQLException ex) {
+            throw new SprigException("查询有效节点列表失败: " + workspaceId, ex);
+        }
+    }
+
+    @Override
     public void updateTitle(String nodeId, String title) {
         String sql = "UPDATE nodes SET title = ?, updated_at = ? WHERE id = ?";
         try (Connection conn = databaseManager.openConnection();
@@ -114,6 +132,58 @@ public final class SqliteNodeRepository implements NodeRepository {
             stmt.executeUpdate();
         } catch (SQLException ex) {
             throw new SprigException("更新节点标题失败: " + nodeId, ex);
+        }
+    }
+
+    @Override
+    public void setArchived(List<String> nodeIds, boolean archived) {
+        if (nodeIds == null || nodeIds.isEmpty()) {
+            return;
+        }
+        String sql = "UPDATE nodes SET archived = ?, updated_at = ? WHERE id = ?";
+        String now = Instant.now().toString();
+        try (Connection conn = databaseManager.openConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                for (String id : nodeIds) {
+                    stmt.setInt(1, archived ? 1 : 0);
+                    stmt.setString(2, now);
+                    stmt.setString(3, id);
+                    stmt.addBatch();
+                }
+                stmt.executeBatch();
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            }
+        } catch (SQLException ex) {
+            throw new SprigException("更新节点归档状态失败", ex);
+        }
+    }
+
+    @Override
+    public void deleteByIds(List<String> nodeIds) {
+        if (nodeIds == null || nodeIds.isEmpty()) {
+            return;
+        }
+        String sql = "DELETE FROM nodes WHERE id = ?";
+        try (Connection conn = databaseManager.openConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                // 逆序删除叶子优先，确保外键清晰
+                for (int i = nodeIds.size() - 1; i >= 0; i--) {
+                    stmt.setString(1, nodeIds.get(i));
+                    stmt.addBatch();
+                }
+                stmt.executeBatch();
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            }
+        } catch (SQLException ex) {
+            throw new SprigException("删除节点失败", ex);
         }
     }
 

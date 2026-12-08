@@ -31,4 +31,6 @@ public interface MessageRepository {
     );
 
     int recoverInterruptedRequests();
+
+    void copyMessagesBefore(String sourceNodeId, String targetNodeId, String stopBeforeMessageId);
 }

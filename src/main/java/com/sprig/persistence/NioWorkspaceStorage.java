@@ -74,21 +74,34 @@ public final class NioWorkspaceStorage implements WorkspaceStorage {
     @Override
     public void deleteWorkspaceDirectoryQuietly(String workspaceRelativePath) {
         try {
-            Path wsRoot = resolveInsideBase(workspaceRelativePath);
-            if (!Files.exists(wsRoot)) {
-                return;
-            }
-            try (Stream<Path> walk = Files.walk(wsRoot)) {
-                walk.sorted(Comparator.reverseOrder()).forEach(path -> {
-                    try {
-                        Files.deleteIfExists(path);
-                    } catch (IOException ex) {
-                        log.warn("清理失败目录项时忽略错误: {}", path, ex);
-                    }
-                });
-            }
+            deleteRecursively(resolveInsideBase(workspaceRelativePath));
         } catch (RuntimeException | IOException ex) {
             log.warn("清理工作区目录失败: {}", workspaceRelativePath, ex);
+        }
+    }
+
+    @Override
+    public void deleteNodeDirectoryQuietly(String workspaceRelativePath, String nodeRelativePath) {
+        try {
+            Path wsRoot = resolveInsideBase(workspaceRelativePath);
+            deleteRecursively(resolveInside(wsRoot, nodeRelativePath));
+        } catch (RuntimeException | IOException ex) {
+            log.warn("清理节点目录失败: {}/{}", workspaceRelativePath, nodeRelativePath, ex);
+        }
+    }
+
+    private void deleteRecursively(Path root) throws IOException {
+        if (!Files.exists(root)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(root)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ex) {
+                    log.warn("清理失败目录项时忽略错误: {}", path, ex);
+                }
+            });
         }
     }
 

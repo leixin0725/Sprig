@@ -13,5 +13,7 @@ public interface WorkspaceStorage {
 
     void deleteWorkspaceDirectoryQuietly(String workspaceRelativePath);
 
+    void deleteNodeDirectoryQuietly(String workspaceRelativePath, String nodeRelativePath);
+
     Path resolveWorkspaceRoot(String workspaceRelativePath);
 }
