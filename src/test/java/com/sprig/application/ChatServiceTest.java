@@ -53,8 +53,8 @@ class ChatServiceTest {
         CountDownLatch doneB = new CountDownLatch(1);
         List<String> terminalLog = new CopyOnWriteArrayList<>();
 
-        ModelClient gatedClient = (history, onDelta, onTerminal) -> {
-            String last = history.getLast().content();
+        ModelClient gatedClient = (turnRequest, onDelta, onToolCall, onTerminal) -> {
+            String last = turnRequest.history().getLast().content();
             if ("A".equals(last)) {
                 startedA.countDown();
                 try {
@@ -127,7 +127,7 @@ class ChatServiceTest {
         CountDownLatch retryDone = new CountDownLatch(1);
         AtomicReference<RequestStatus> lastStatus = new AtomicReference<>();
 
-        ModelClient flakyClient = (history, onDelta, onTerminal) -> {
+        ModelClient flakyClient = (turnRequest, onDelta, onToolCall, onTerminal) -> {
             if (firstAttempt.compareAndSet(true, false)) {
                 onDelta.accept("部分内容");
                 chunkSent.countDown();

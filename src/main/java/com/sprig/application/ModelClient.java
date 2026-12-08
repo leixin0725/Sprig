@@ -1,13 +1,15 @@
 package com.sprig.application;
 
+import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.RequestStatus;
+import com.sprig.domain.ToolCallSummary;
 
 import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * 模型流式调用端口，隔离 LangChain4j 与供应商协议细节。
+ * 模型流式调用端口，支持工具循环与用量指标回传。
  */
 public interface ModelClient {
 
@@ -15,16 +17,41 @@ public interface ModelClient {
         void cancel();
     }
 
+    record ModelCallMetrics(
+            int modelCalls,
+            int inputTokens,
+            int outputTokens,
+            long latencyMs
+    ) {
+        public static final ModelCallMetrics EMPTY = new ModelCallMetrics(0, 0, 0, 0L);
+    }
+
     record ModelTerminal(
             RequestStatus status,
             String finalText,
-            String errorMessage
+            String errorMessage,
+            List<ToolCallSummary> toolCalls,
+            List<BranchSuggestion> branchSuggestions,
+            ModelCallMetrics metrics
+    ) {
+        public ModelTerminal(RequestStatus status, String finalText, String errorMessage) {
+            this(status, finalText, errorMessage, List.of(), List.of(), ModelCallMetrics.EMPTY);
+        }
+    }
+
+    record ChatTurnRequest(
+            String workspaceId,
+            String nodeId,
+            String systemPrompt,
+            List<ChatMessage> history,
+            ToolExecutorPort toolExecutor
     ) {
     }
 
     ModelExecution streamChat(
-            List<ChatMessage> history,
+            ChatTurnRequest turnRequest,
             Consumer<String> onDelta,
+            Consumer<ToolCallSummary> onToolCall,
             Consumer<ModelTerminal> onTerminal
     );
 }

@@ -4,6 +4,7 @@ import com.sprig.domain.ChatMessage;
 import com.sprig.domain.ChatRequestRecord;
 import com.sprig.domain.MessageRole;
 import com.sprig.domain.RequestStatus;
+import com.sprig.domain.ToolCallSummary;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,6 +28,7 @@ public final class ChatService implements AutoCloseable {
     private final MessageRepository messageRepository;
     private final WorkspaceRepository workspaceRepository;
     private final ModelClient modelClient;
+    private final ToolExecutorPort toolExecutor;
     private final ExecutorService executor;
     private final ConcurrentHashMap<String, ActiveRequest> activeByNode = new ConcurrentHashMap<>();
 
@@ -34,9 +36,18 @@ public final class ChatService implements AutoCloseable {
             MessageRepository messageRepository,
             WorkspaceRepository workspaceRepository,
             ModelClient modelClient) {
+        this(messageRepository, workspaceRepository, modelClient, null);
+    }
+
+    public ChatService(
+            MessageRepository messageRepository,
+            WorkspaceRepository workspaceRepository,
+            ModelClient modelClient,
+            ToolExecutorPort toolExecutor) {
         this.messageRepository = Objects.requireNonNull(messageRepository, "messageRepository must not be null");
         this.workspaceRepository = Objects.requireNonNull(workspaceRepository, "workspaceRepository must not be null");
         this.modelClient = Objects.requireNonNull(modelClient, "modelClient must not be null");
+        this.toolExecutor = toolExecutor;
         this.executor = Executors.newFixedThreadPool(4, runnable -> {
             Thread t = new Thread(runnable, "sprig-chat-worker");
             t.setDaemon(true);
@@ -170,9 +181,12 @@ public final class ChatService implements AutoCloseable {
 
         executor.submit(() -> {
             try {
+                ModelClient.ChatTurnRequest turnRequest = new ModelClient.ChatTurnRequest(
+                        workspaceId, nodeId, null, history, toolExecutor);
                 ModelClient.ModelExecution execution = modelClient.streamChat(
-                        history,
+                        turnRequest,
                         delta -> handleDelta(active, delta),
+                        summary -> handleToolCall(active, summary),
                         terminal -> handleTerminal(active, terminal));
                 active.executionRef.set(execution);
                 if (active.cancelled.get() && execution != null) {
@@ -185,6 +199,13 @@ public final class ChatService implements AutoCloseable {
                         ex.getMessage()));
             }
         });
+    }
+
+    private void handleToolCall(ActiveRequest active, ToolCallSummary summary) {
+        if (active.cancelled.get() || active.finished.get() || summary == null) {
+            return;
+        }
+        active.listener.onToolCall(active.workspaceId, active.nodeId, active.requestId, summary);
     }
 
     private void handleDelta(ActiveRequest active, String delta) {
@@ -210,13 +231,16 @@ public final class ChatService implements AutoCloseable {
                     finalText,
                     terminal.status(),
                     terminal.errorMessage());
-            active.listener.onTerminal(
+            active.listener.onTerminalDetails(
                     active.workspaceId,
                     active.nodeId,
                     active.requestId,
                     terminal.status(),
                     finalText,
-                    terminal.errorMessage());
+                    terminal.errorMessage(),
+                    terminal.toolCalls(),
+                    terminal.branchSuggestions(),
+                    terminal.metrics());
         } catch (RuntimeException ex) {
             log.error("回写模型终态到数据库失败 requestId={}, nodeId={}", active.requestId, active.nodeId, ex);
             active.listener.onPersistenceFailure(active.workspaceId, active.nodeId, active.requestId, ex);

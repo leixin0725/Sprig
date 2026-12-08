@@ -4,6 +4,7 @@ import com.sprig.application.ModelClient;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.MessageRole;
 import com.sprig.domain.RequestStatus;
+import com.sprig.domain.ToolCallSummary;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -26,10 +27,12 @@ public final class FakeModelClient implements ModelClient {
 
     @Override
     public ModelExecution streamChat(
-            List<ChatMessage> history,
+            ChatTurnRequest turnRequest,
             Consumer<String> onDelta,
+            Consumer<ToolCallSummary> onToolCall,
             Consumer<ModelTerminal> onTerminal) {
         AtomicBoolean cancelled = new AtomicBoolean(false);
+        List<ChatMessage> history = turnRequest.history();
         String lastUser = history.stream()
                 .filter(m -> m.role() == MessageRole.USER)
                 .reduce((a, b) -> b)
@@ -64,7 +67,13 @@ public final class FakeModelClient implements ModelClient {
                 onDelta.accept(chunk);
             }
             if (!cancelled.get()) {
-                onTerminal.accept(new ModelTerminal(RequestStatus.COMPLETED, sb.toString(), null));
+                onTerminal.accept(new ModelTerminal(
+                        RequestStatus.COMPLETED,
+                        sb.toString(),
+                        null,
+                        List.of(),
+                        List.of(),
+                        new ModelCallMetrics(1, 0, 0, chunkDelayMs * chunks.size())));
             }
         }, "sprig-fake-model");
         worker.setDaemon(true);
