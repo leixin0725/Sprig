@@ -1,0 +1,79 @@
+/* Nessum 深色主题（提取自 Markdown 渲染样式总览） */
+:root {
+    color-scheme: dark;
+}
+body {
+    margin: 0;
+    padding: 16px 20px;
+    background-color: #262626;
+    color: #C2C0B6;
+    font-family: "Inter", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+    font-size: 15px;
+    line-height: 1.75;
+    word-wrap: break-word;
+}
+h1, h2, h3, h4 {
+    color: #FFE6B7;
+    font-weight: 600;
+    margin-top: 1.2em;
+    margin-bottom: 0.5em;
+}
+strong {
+    color: #FFE6B7;
+    font-weight: 600;
+}
+em {
+    color: #999999;
+}
+a {
+    color: #85C7C0;
+    text-decoration: underline;
+}
+code {
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 0.875em;
+    color: #C2C0B6;
+    background-color: #212121;
+    padding: 2px 5px;
+    border-radius: 4px;
+}
+pre {
+    background-color: #212121;
+    padding: 12px 14px;
+    border-radius: 4px;
+    overflow-x: auto;
+    white-space: pre-wrap;
+}
+pre code {
+    padding: 0;
+    background: transparent;
+}
+blockquote {
+    margin: 12px 0;
+    padding-left: 16px;
+    border-left: 3px solid #555555;
+    color: #999999;
+}
+hr {
+    border: none;
+    border-top: 1px solid #444444;
+    margin: 16px 0;
+}
+table {
+    border-collapse: collapse;
+    margin: 12px 0;
+    width: 100%;
+    font-variant-numeric: tabular-nums;
+}
+th, td {
+    border: 1px solid #444444;
+    padding: 6px 12px;
+    text-align: left;
+}
+th {
+    font-weight: 600;
+    color: #FFE6B7;
+}
+tbody tr:nth-child(even) {
+    background-color: #212121;
+}

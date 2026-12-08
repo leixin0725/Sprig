@@ -70,3 +70,9 @@
    - 验收：`ModelProtocolProbeTest` 全部通过；若 `DEEPSEEK_API_KEY` 可用则运行 `DeepSeekProbeRunner` 实测并记录，不可用则明确标记为待补测项。
 4. **提交 4：`feat(ui): 验证 JavaFX 流式更新、commonmark WebView 渲染与双主题限制`**
    - 验收：`MarkdownRenderProbeTest` 通过，且实际启动 `ProbeLauncher` 验证窗口渲染、主题切换、原文复制及流式更新正常。
+
+## 7. 阶段 00 实测记录
+- **联编环境**：Temurin JDK 21.0.13.1 + Maven 3.9.16（Wrapper 下载源切换为 `maven.aliyun.com/repository/public` 解决直连超时）。
+- **锁定依赖**：`langchain4j-bom:1.24.1`（`langchain4j-open-ai`）、`openjfx:21.0.5`（`controls`/`fxml`/`web`）、`commonmark:0.24.0` + `commonmark-ext-gfm-tables`、`sqlite-jdbc:3.49.1.0`、`slf4j:2.0.16`、`junit-jupiter:5.11.4`。
+- **SQLite 关键发现**：`TEXT PRIMARY KEY` 在 SQLite 中默认允许 `NULL`，建表时必须显式声明 `NOT NULL`；通过 `SQLiteConfig.enforceForeignKeys(true)` 确保外键生效。
+- **未验证项**：`DEEPSEEK_API_KEY` 当前未配置，真实 DeepSeek 联网探针在 `ModelProtocolProbeTest` 中被条件跳过，待环境变量就绪后补测。
