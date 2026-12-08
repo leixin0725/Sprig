@@ -1,0 +1,178 @@
+package com.sprig.application;
+
+import com.sprig.domain.ChatMessage;
+import com.sprig.domain.MessageRole;
+import com.sprig.domain.RequestStatus;
+import com.sprig.domain.TopicNode;
+import com.sprig.domain.Workspace;
+import com.sprig.persistence.DatabaseManager;
+import com.sprig.persistence.NioWorkspaceStorage;
+import com.sprig.persistence.SqliteMessageRepository;
+import com.sprig.persistence.SqliteNodeRepository;
+import com.sprig.persistence.SqliteWorkspaceRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ChatServiceTest {
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void preventsDuplicateInFlightOnSameNodeAndAllowsParallelNodes() throws Exception {
+        DatabaseManager db = new DatabaseManager(tempDir.resolve("sprig.db"));
+        db.initializeSchema();
+        SqliteWorkspaceRepository wsRepo = new SqliteWorkspaceRepository(db);
+        SqliteNodeRepository nodeRepo = new SqliteNodeRepository(db);
+        SqliteMessageRepository msgRepo = new SqliteMessageRepository(db);
+        NioWorkspaceStorage storage = new NioWorkspaceStorage(tempDir);
+
+        WorkspaceService wsService = new WorkspaceService(wsRepo, nodeRepo, storage);
+        Workspace ws = wsService.createWorkspace("并发测试");
+        TopicNode nodeA = wsService.getOrEnsureRootNode(ws);
+        TopicNode nodeB = new TopicNode(
+                "node-b", ws.id(), nodeA.id(), "子节点B", "nodes/node-b", null, null, false, Instant.now(), Instant.now());
+        nodeRepo.insert(nodeB);
+
+        CountDownLatch startedA = new CountDownLatch(1);
+        CountDownLatch releaseA = new CountDownLatch(1);
+        CountDownLatch doneA = new CountDownLatch(1);
+        CountDownLatch doneB = new CountDownLatch(1);
+        List<String> terminalLog = new CopyOnWriteArrayList<>();
+
+        ModelClient gatedClient = (history, onDelta, onTerminal) -> {
+            String last = history.getLast().content();
+            if ("A".equals(last)) {
+                startedA.countDown();
+                try {
+                    releaseA.await(2, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                }
+                onDelta.accept("回复A");
+                onTerminal.accept(new ModelClient.ModelTerminal(RequestStatus.COMPLETED, "回复A", null));
+            } else {
+                onDelta.accept("回复B");
+                onTerminal.accept(new ModelClient.ModelTerminal(RequestStatus.COMPLETED, "回复B", null));
+            }
+            return () -> {
+            };
+        };
+
+        try (ChatService chatService = new ChatService(msgRepo, wsRepo, gatedClient)) {
+            ChatStreamListener listener = new ChatStreamListener() {
+                @Override
+                public void onDelta(String workspaceId, String nodeId, String requestId, String delta) {
+                }
+
+                @Override
+                public void onTerminal(String workspaceId, String nodeId, String requestId, RequestStatus status, String finalText, String errorMessage) {
+                    terminalLog.add(nodeId + ":" + finalText);
+                    if (nodeId.equals(nodeA.id())) doneA.countDown();
+                    if (nodeId.equals(nodeB.id())) doneB.countDown();
+                }
+
+                @Override
+                public void onPersistenceFailure(String workspaceId, String nodeId, String requestId, Throwable error) {
+                }
+            };
+
+            chatService.sendMessage(ws.id(), nodeA.id(), "A", listener);
+            assertTrue(startedA.await(1, TimeUnit.SECONDS));
+
+            // 同节点禁止重复发送
+            assertThrows(SprigException.class, () -> chatService.sendMessage(ws.id(), nodeA.id(), "A2", listener));
+
+            // 另一节点可并发完成，且不串线
+            chatService.sendMessage(ws.id(), nodeB.id(), "B", listener);
+            assertTrue(doneB.await(2, TimeUnit.SECONDS));
+
+            releaseA.countDown();
+            assertTrue(doneA.await(2, TimeUnit.SECONDS));
+
+            assertEquals("回复A", msgRepo.findByNodeId(nodeA.id()).getLast().content());
+            assertEquals("回复B", msgRepo.findByNodeId(nodeB.id()).getLast().content());
+            assertTrue(terminalLog.contains(nodeA.id() + ":回复A"));
+            assertTrue(terminalLog.contains(nodeB.id() + ":回复B"));
+        }
+    }
+
+    @Test
+    void supportsCancellationAndManualRetryWithoutDuplicatingUserMessage() throws Exception {
+        DatabaseManager db = new DatabaseManager(tempDir.resolve("retry.db"));
+        db.initializeSchema();
+        SqliteWorkspaceRepository wsRepo = new SqliteWorkspaceRepository(db);
+        SqliteNodeRepository nodeRepo = new SqliteNodeRepository(db);
+        SqliteMessageRepository msgRepo = new SqliteMessageRepository(db);
+        NioWorkspaceStorage storage = new NioWorkspaceStorage(tempDir);
+
+        WorkspaceService wsService = new WorkspaceService(wsRepo, nodeRepo, storage);
+        Workspace ws = wsService.createWorkspace("重试测试");
+        TopicNode root = wsService.getOrEnsureRootNode(ws);
+
+        AtomicBoolean firstAttempt = new AtomicBoolean(true);
+        CountDownLatch chunkSent = new CountDownLatch(1);
+        CountDownLatch retryDone = new CountDownLatch(1);
+        AtomicReference<RequestStatus> lastStatus = new AtomicReference<>();
+
+        ModelClient flakyClient = (history, onDelta, onTerminal) -> {
+            if (firstAttempt.compareAndSet(true, false)) {
+                onDelta.accept("部分内容");
+                chunkSent.countDown();
+                return () -> {
+                };
+            }
+            onDelta.accept("完整重试回复");
+            onTerminal.accept(new ModelClient.ModelTerminal(RequestStatus.COMPLETED, "完整重试回复", null));
+            return () -> {
+            };
+        };
+
+        try (ChatService chatService = new ChatService(msgRepo, wsRepo, flakyClient)) {
+            ChatStreamListener listener = new ChatStreamListener() {
+                @Override
+                public void onDelta(String workspaceId, String nodeId, String requestId, String delta) {
+                }
+
+                @Override
+                public void onTerminal(String workspaceId, String nodeId, String requestId, RequestStatus status, String finalText, String errorMessage) {
+                    lastStatus.set(status);
+                    if (status == RequestStatus.COMPLETED) {
+                        retryDone.countDown();
+                    }
+                }
+
+                @Override
+                public void onPersistenceFailure(String workspaceId, String nodeId, String requestId, Throwable error) {
+                }
+            };
+
+            String reqId = chatService.sendMessage(ws.id(), root.id(), "原始问题", listener);
+            assertTrue(chunkSent.await(1, TimeUnit.SECONDS));
+            chatService.cancelRequest(root.id());
+            assertEquals(RequestStatus.CANCELLED, lastStatus.get());
+
+            chatService.retryRequest(ws.id(), root.id(), reqId, listener);
+            assertTrue(retryDone.await(2, TimeUnit.SECONDS));
+
+            List<ChatMessage> messages = msgRepo.findByNodeId(root.id());
+            assertEquals(2, messages.size(), "手动重试不得重复插入用户消息");
+            assertEquals(MessageRole.USER, messages.get(0).role());
+            assertEquals("原始问题", messages.get(0).content());
+            assertEquals("完整重试回复", messages.get(1).content());
+            assertEquals(RequestStatus.COMPLETED, messages.get(1).status());
+        }
+    }
+}
