@@ -4,6 +4,7 @@ import com.sprig.application.ChatService;
 import com.sprig.application.MessageRepository;
 import com.sprig.application.ModelClient;
 import com.sprig.application.NodeRepository;
+import com.sprig.application.TopicTreeService;
 import com.sprig.application.WorkspaceRepository;
 import com.sprig.application.WorkspaceService;
 import com.sprig.application.WorkspaceStorage;
@@ -24,11 +25,17 @@ import java.util.Objects;
 public final class SprigContext implements AutoCloseable {
 
     private final WorkspaceService workspaceService;
+    private final TopicTreeService topicTreeService;
     private final ChatService chatService;
     private final String modeLabel;
 
-    private SprigContext(WorkspaceService workspaceService, ChatService chatService, String modeLabel) {
+    private SprigContext(
+            WorkspaceService workspaceService,
+            TopicTreeService topicTreeService,
+            ChatService chatService,
+            String modeLabel) {
         this.workspaceService = Objects.requireNonNull(workspaceService);
+        this.topicTreeService = Objects.requireNonNull(topicTreeService);
         this.chatService = Objects.requireNonNull(chatService);
         this.modeLabel = modeLabel;
     }
@@ -53,11 +60,16 @@ public final class SprigContext implements AutoCloseable {
         WorkspaceStorage storage = new NioWorkspaceStorage(dataDir);
         WorkspaceService workspaceService = new WorkspaceService(wsRepo, nodeRepo, storage);
         ChatService chatService = new ChatService(msgRepo, wsRepo, modelClient);
-        return new SprigContext(workspaceService, chatService, modeLabel);
+        TopicTreeService topicTreeService = new TopicTreeService(wsRepo, nodeRepo, msgRepo, storage, chatService);
+        return new SprigContext(workspaceService, topicTreeService, chatService, modeLabel);
     }
 
     public WorkspaceService workspaceService() {
         return workspaceService;
+    }
+
+    public TopicTreeService topicTreeService() {
+        return topicTreeService;
     }
 
     public ChatService chatService() {

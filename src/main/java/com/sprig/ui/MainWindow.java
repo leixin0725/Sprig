@@ -2,6 +2,7 @@ package com.sprig.ui;
 
 import com.sprig.application.ChatService;
 import com.sprig.application.SprigException;
+import com.sprig.application.TopicTreeService;
 import com.sprig.application.WorkspaceService;
 import com.sprig.domain.TopicNode;
 import com.sprig.domain.Workspace;
@@ -9,8 +10,10 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.layout.BorderPane;
@@ -19,24 +22,42 @@ import javafx.scene.layout.Priority;
 import javafx.util.StringConverter;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
- * 主窗口容器：负责工作区新建与切换、主题切换及承载对话视图。
+ * 主窗口容器：左侧话题树与工作区管理，右侧根据当前节点动态切换单栏或父子双栏。
  */
 public final class MainWindow extends BorderPane {
 
     private final WorkspaceService workspaceService;
-    private final ChatView chatView;
+    private final TopicTreeService topicTreeService;
+    private final TopicTreePanel topicTreePanel = new TopicTreePanel();
+    private final ChatView parentChatView;
+    private final ChatView childChatView;
+    private final SplitPane chatSplitPane = new SplitPane();
+    private final SplitPane mainSplitPane = new SplitPane();
+
     private final ComboBox<Workspace> workspaceSelector = new ComboBox<>();
     private final Button btnNewWorkspace = new Button("+ 新建工作区");
     private final ToggleButton btnDarkTheme = new ToggleButton("深色主题");
     private final Label lblModeBadge = new Label();
 
-    public MainWindow(WorkspaceService workspaceService, ChatService chatService, String modeLabel) {
+    private Workspace currentWorkspace;
+    private Map<String, TopicNode> nodeById = Map.of();
+
+    public MainWindow(
+            WorkspaceService workspaceService,
+            TopicTreeService topicTreeService,
+            ChatService chatService,
+            String modeLabel) {
         this.workspaceService = Objects.requireNonNull(workspaceService, "workspaceService must not be null");
+        this.topicTreeService = Objects.requireNonNull(topicTreeService, "topicTreeService must not be null");
         Objects.requireNonNull(chatService, "chatService must not be null");
-        this.chatView = new ChatView(chatService, new MarkdownRenderService());
+        MarkdownRenderService renderService = new MarkdownRenderService();
+        this.parentChatView = new ChatView(chatService, renderService);
+        this.childChatView = new ChatView(chatService, renderService);
         this.lblModeBadge.setText(modeLabel == null ? "" : modeLabel);
         initLayout();
         bindEvents();
@@ -69,28 +90,45 @@ public final class MainWindow extends BorderPane {
         topBar.setAlignment(Pos.CENTER_LEFT);
         topBar.setStyle("-fx-border-color: rgba(128,128,128,0.25); -fx-border-width: 0 0 1 0;");
 
+        chatSplitPane.getItems().setAll(childChatView);
+        mainSplitPane.getItems().setAll(topicTreePanel, chatSplitPane);
+        mainSplitPane.setDividerPositions(0.22);
+
         setTop(topBar);
-        setCenter(chatView);
+        setCenter(mainSplitPane);
     }
 
     private void bindEvents() {
         workspaceSelector.valueProperty().addListener((obs, oldWs, newWs) -> {
             if (newWs != null && (oldWs == null || !oldWs.id().equals(newWs.id()))) {
-                openWorkspace(newWs);
+                openWorkspace(newWs, null);
             }
         });
         btnNewWorkspace.setOnAction(e -> promptNewWorkspace());
         btnDarkTheme.setOnAction(e -> {
             boolean dark = btnDarkTheme.isSelected();
-            chatView.setTheme(dark ? MarkdownRenderService.Theme.DARK : MarkdownRenderService.Theme.LIGHT);
+            MarkdownRenderService.Theme targetTheme = dark
+                    ? MarkdownRenderService.Theme.DARK
+                    : MarkdownRenderService.Theme.LIGHT;
+            parentChatView.setTheme(targetTheme);
+            childChatView.setTheme(targetTheme);
             btnDarkTheme.setText(dark ? "浅色主题" : "深色主题");
         });
+
+        topicTreePanel.setOnNodeSelected(this::displayNodeAndParent);
+        topicTreePanel.setOnCreateChild(this::promptCreateChildNode);
+        topicTreePanel.setOnToggleArchive(this::toggleArchiveNode);
+        topicTreePanel.setOnDeleteNode(this::confirmDeleteNode);
+
+        ChatView.ForkHandler forkHandler = this::handleForkRequest;
+        parentChatView.setForkHandler(forkHandler);
+        childChatView.setForkHandler(forkHandler);
     }
 
     private void loadInitialWorkspace() {
         Workspace current = workspaceService.openOrCreateDefaultWorkspace();
         refreshWorkspaceList(current.id());
-        openWorkspace(current);
+        openWorkspace(current, null);
     }
 
     private void refreshWorkspaceList(String selectedWorkspaceId) {
@@ -104,12 +142,49 @@ public final class MainWindow extends BorderPane {
         }
     }
 
-    private void openWorkspace(Workspace workspace) {
+    private void openWorkspace(Workspace workspace, String selectNodeId) {
         try {
+            this.currentWorkspace = workspace;
             TopicNode root = workspaceService.getOrEnsureRootNode(workspace);
-            chatView.showNode(workspace.id(), root);
+            String targetId = selectNodeId != null ? selectNodeId : root.id();
+            refreshTree(targetId);
         } catch (SprigException ex) {
             showError("打开工作区失败", ex.getMessage());
+        }
+    }
+
+    private void refreshTree(String selectNodeId) {
+        if (currentWorkspace == null) {
+            return;
+        }
+        List<TopicNode> nodes = topicTreeService.listAllNodes(currentWorkspace.id());
+        this.nodeById = nodes.stream().collect(Collectors.toMap(TopicNode::id, n -> n));
+        topicTreePanel.setNodes(nodes, selectNodeId);
+        TopicNode selected = topicTreePanel.getSelectedNode();
+        displayNodeAndParent(selected);
+    }
+
+    private void displayNodeAndParent(TopicNode selected) {
+        if (currentWorkspace == null || selected == null) {
+            chatSplitPane.getItems().setAll(childChatView);
+            childChatView.showNode(null, null);
+            parentChatView.showNode(null, null);
+            return;
+        }
+        TopicNode parent = selected.parentId() != null ? nodeById.get(selected.parentId()) : null;
+        if (parent != null) {
+            parentChatView.showNode(currentWorkspace.id(), parent);
+            childChatView.showNode(currentWorkspace.id(), selected);
+            if (chatSplitPane.getItems().size() != 2) {
+                chatSplitPane.getItems().setAll(parentChatView, childChatView);
+                chatSplitPane.setDividerPositions(0.45);
+            }
+        } else {
+            parentChatView.showNode(null, null);
+            childChatView.showNode(currentWorkspace.id(), selected);
+            if (chatSplitPane.getItems().size() != 1) {
+                chatSplitPane.getItems().setAll(childChatView);
+            }
         }
     }
 
@@ -122,9 +197,85 @@ public final class MainWindow extends BorderPane {
             try {
                 Workspace created = workspaceService.createWorkspace(name);
                 refreshWorkspaceList(created.id());
-                openWorkspace(created);
+                openWorkspace(created, null);
             } catch (SprigException ex) {
                 showError("新建工作区失败", ex.getMessage());
+            }
+        });
+    }
+
+    private void promptCreateChildNode(TopicNode parent) {
+        if (currentWorkspace == null) {
+            return;
+        }
+        TextInputDialog dialog = new TextInputDialog("子话题");
+        dialog.setTitle("创建分支话题");
+        dialog.setHeaderText("在「" + parent.title() + "」下创建子话题");
+        dialog.setContentText("分支标题:");
+        dialog.showAndWait().ifPresent(title -> {
+            try {
+                TopicNode created = topicTreeService.createChildNode(currentWorkspace.id(), parent.id(), title);
+                refreshTree(created.id());
+            } catch (SprigException ex) {
+                showError("创建分支失败", ex.getMessage());
+            }
+        });
+    }
+
+    private void handleForkRequest(
+            String sourceNodeId,
+            String sourceUserMessageId,
+            String newTitle,
+            String newPrompt,
+            String intent) {
+        if (currentWorkspace == null) {
+            return;
+        }
+        try {
+            TopicNode forked = topicTreeService.forkFromUserMessage(
+                    currentWorkspace.id(), sourceNodeId, sourceUserMessageId, newTitle, intent);
+            refreshTree(forked.id());
+            if (newPrompt != null && !newPrompt.isBlank()) {
+                childChatView.sendExternalPrompt(newPrompt);
+            }
+        } catch (SprigException ex) {
+            showError("改写建枝失败", ex.getMessage());
+        }
+    }
+
+    private void toggleArchiveNode(TopicNode node) {
+        if (currentWorkspace == null) {
+            return;
+        }
+        try {
+            if (node.archived()) {
+                topicTreeService.unarchiveNode(currentWorkspace.id(), node.id());
+            } else {
+                topicTreeService.archiveSubtree(currentWorkspace.id(), node.id());
+            }
+            refreshTree(node.id());
+        } catch (SprigException ex) {
+            showError("更新归档状态失败", ex.getMessage());
+        }
+    }
+
+    private void confirmDeleteNode(TopicNode node) {
+        if (currentWorkspace == null) {
+            return;
+        }
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+        confirm.setTitle("确认删除节点");
+        confirm.setHeaderText("确定删除「" + node.title() + "」及其所有子分支？");
+        confirm.setContentText("此操作将同时清理关联的物理目录、认知文件和对话历史，不可恢复。");
+        confirm.showAndWait().ifPresent(btn -> {
+            if (btn == ButtonType.OK) {
+                try {
+                    String fallbackId = node.parentId();
+                    topicTreeService.deleteSubtree(currentWorkspace.id(), node.id());
+                    refreshTree(fallbackId);
+                } catch (SprigException ex) {
+                    showError("删除节点失败", ex.getMessage());
+                }
             }
         });
     }

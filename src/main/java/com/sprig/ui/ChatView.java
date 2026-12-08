@@ -11,8 +11,12 @@ import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
@@ -23,6 +27,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.scene.web.WebEngine;
 import javafx.scene.web.WebView;
+import javafx.util.StringConverter;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -35,12 +40,18 @@ import java.util.Objects;
  */
 public final class ChatView extends BorderPane implements ChatStreamListener {
 
+    @FunctionalInterface
+    public interface ForkHandler {
+        void onForkRequested(String sourceNodeId, String sourceUserMessageId, String newTitle, String newPrompt, String intent);
+    }
+
     private final ChatService chatService;
     private final MarkdownRenderService renderService;
     private final Map<String, String> draftByNode = new HashMap<>();
 
     private final Label lblTitle = new Label("未选择话题");
     private final Label lblStatus = new Label("就绪");
+    private final Button btnFork = new Button("改写建枝");
     private final Button btnCopyRaw = new Button("复制原文");
     private final Button btnRetry = new Button("重试");
     private final WebView webView = new WebView();
@@ -48,6 +59,7 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
     private final Button btnSend = new Button("发送 (Ctrl+Enter)");
     private final Button btnCancel = new Button("取消");
 
+    private ForkHandler forkHandler;
     private String workspaceId;
     private TopicNode currentNode;
     private MarkdownRenderService.Theme theme = MarkdownRenderService.Theme.LIGHT;
@@ -70,7 +82,7 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
 
         HBox header = new HBox(10, lblTitle, lblStatus);
         header.setAlignment(Pos.CENTER_LEFT);
-        HBox headerActions = new HBox(8, btnCopyRaw, btnRetry);
+        HBox headerActions = new HBox(8, btnFork, btnCopyRaw, btnRetry);
         headerActions.setAlignment(Pos.CENTER_RIGHT);
         HBox.setHgrow(header, Priority.ALWAYS);
         HBox topBar = new HBox(10, header, headerActions);
@@ -109,12 +121,29 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
         btnCancel.setOnAction(e -> cancelCurrent());
         btnRetry.setOnAction(e -> retryLast());
         btnCopyRaw.setOnAction(e -> copyRawConversation());
+        btnFork.setOnAction(e -> openForkDialog());
         txtPrompt.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (event.getCode() == KeyCode.ENTER && event.isControlDown()) {
                 event.consume();
                 submitPrompt();
             }
         });
+    }
+
+    public void setForkHandler(ForkHandler forkHandler) {
+        this.forkHandler = forkHandler;
+    }
+
+    public TopicNode getCurrentNode() {
+        return currentNode;
+    }
+
+    public void sendExternalPrompt(String prompt) {
+        if (workspaceId == null || currentNode == null || prompt == null || prompt.isBlank()) {
+            return;
+        }
+        txtPrompt.setText(prompt);
+        submitPrompt();
     }
 
     public void showNode(String workspaceId, TopicNode node) {
@@ -299,10 +328,79 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
     }
 
     private void updateActionStates(boolean busy, ChatMessage lastAssistant) {
-        btnSend.setDisable(busy || currentNode == null);
+        boolean archived = currentNode != null && currentNode.archived();
+        btnSend.setDisable(busy || currentNode == null || archived);
         btnCancel.setDisable(!busy);
-        boolean retryable = !busy && lastAssistant != null && lastAssistant.status().isRetryable();
+        boolean retryable = !busy && !archived && lastAssistant != null && lastAssistant.status().isRetryable();
         btnRetry.setDisable(!retryable);
+        boolean hasUserMsg = renderedMessages.stream().anyMatch(m -> m.role() == MessageRole.USER);
+        btnFork.setDisable(currentNode == null || archived || !hasUserMsg || forkHandler == null);
+    }
+
+    private void openForkDialog() {
+        if (currentNode == null || forkHandler == null) {
+            return;
+        }
+        List<ChatMessage> userMessages = renderedMessages.stream()
+                .filter(m -> m.role() == MessageRole.USER)
+                .toList();
+        if (userMessages.isEmpty()) {
+            return;
+        }
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("从历史消息改写建枝");
+        dialog.setHeaderText("选择要改写的历史用户提问，原分支记录将完整保留");
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+        ComboBox<ChatMessage> msgPicker = new ComboBox<>();
+        msgPicker.getItems().setAll(userMessages);
+        msgPicker.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(ChatMessage m) {
+                if (m == null) return "";
+                String firstLine = m.content().replace('\n', ' ').trim();
+                return firstLine.length() > 42 ? firstLine.substring(0, 42) + "..." : firstLine;
+            }
+
+            @Override
+            public ChatMessage fromString(String s) {
+                return null;
+            }
+        });
+        msgPicker.setValue(userMessages.getLast());
+
+        TextField txtTitle = new TextField("改写分支");
+        TextField txtIntent = new TextField();
+        txtIntent.setPromptText("分叉意图（可选，如：改用更轻量方案）");
+        TextArea txtNewPrompt = new TextArea(userMessages.getLast().content());
+        txtNewPrompt.setWrapText(true);
+        txtNewPrompt.setPrefRowCount(4);
+
+        msgPicker.valueProperty().addListener((obs, oldM, newM) -> {
+            if (newM != null) {
+                txtNewPrompt.setText(newM.content());
+            }
+        });
+
+        VBox content = new VBox(8,
+                new Label("分叉起点:"), msgPicker,
+                new Label("新分支标题:"), txtTitle,
+                new Label("分叉意图:"), txtIntent,
+                new Label("改写后的提问:"), txtNewPrompt);
+        content.setPadding(new Insets(10));
+        content.setPrefWidth(460);
+        dialog.getDialogPane().setContent(content);
+
+        dialog.showAndWait().ifPresent(btn -> {
+            if (btn == ButtonType.OK && msgPicker.getValue() != null) {
+                forkHandler.onForkRequested(
+                        currentNode.id(),
+                        msgPicker.getValue().id(),
+                        txtTitle.getText(),
+                        txtNewPrompt.getText(),
+                        txtIntent.getText());
+            }
+        });
     }
 
     private static ChatMessage findLastAssistantMessage(List<ChatMessage> messages) {
