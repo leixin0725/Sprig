@@ -3,10 +3,13 @@ package com.sprig.ui;
 import com.sprig.application.ChatService;
 import com.sprig.application.SprigException;
 import com.sprig.application.TopicTreeService;
+import com.sprig.application.WorkspaceFileService;
 import com.sprig.application.WorkspaceService;
+import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.TopicNode;
 import com.sprig.domain.Workspace;
 import javafx.geometry.Insets;
+import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -34,6 +37,8 @@ public final class MainWindow extends BorderPane {
     private final WorkspaceService workspaceService;
     private final TopicTreeService topicTreeService;
     private final TopicTreePanel topicTreePanel = new TopicTreePanel();
+    private final WorkspaceFilesPanel filesPanel;
+    private final SplitPane leftSidebar = new SplitPane();
     private final ChatView parentChatView;
     private final ChatView childChatView;
     private final SplitPane chatSplitPane = new SplitPane();
@@ -50,10 +55,12 @@ public final class MainWindow extends BorderPane {
     public MainWindow(
             WorkspaceService workspaceService,
             TopicTreeService topicTreeService,
+            WorkspaceFileService fileService,
             ChatService chatService,
             String modeLabel) {
         this.workspaceService = Objects.requireNonNull(workspaceService, "workspaceService must not be null");
         this.topicTreeService = Objects.requireNonNull(topicTreeService, "topicTreeService must not be null");
+        this.filesPanel = new WorkspaceFilesPanel(Objects.requireNonNull(fileService, "fileService must not be null"));
         Objects.requireNonNull(chatService, "chatService must not be null");
         MarkdownRenderService renderService = new MarkdownRenderService();
         this.parentChatView = new ChatView(chatService, renderService);
@@ -90,9 +97,13 @@ public final class MainWindow extends BorderPane {
         topBar.setAlignment(Pos.CENTER_LEFT);
         topBar.setStyle("-fx-border-color: rgba(128,128,128,0.25); -fx-border-width: 0 0 1 0;");
 
+        leftSidebar.setOrientation(Orientation.VERTICAL);
+        leftSidebar.getItems().setAll(topicTreePanel, filesPanel);
+        leftSidebar.setDividerPositions(0.52);
+
         chatSplitPane.getItems().setAll(childChatView);
-        mainSplitPane.getItems().setAll(topicTreePanel, chatSplitPane);
-        mainSplitPane.setDividerPositions(0.22);
+        mainSplitPane.getItems().setAll(leftSidebar, chatSplitPane);
+        mainSplitPane.setDividerPositions(0.24);
 
         setTop(topBar);
         setCenter(mainSplitPane);
@@ -123,6 +134,13 @@ public final class MainWindow extends BorderPane {
         ChatView.ForkHandler forkHandler = this::handleForkRequest;
         parentChatView.setForkHandler(forkHandler);
         childChatView.setForkHandler(forkHandler);
+
+        ChatView.BranchSuggestionHandler suggestionHandler = this::handleAcceptSuggestion;
+        parentChatView.setSuggestionHandler(suggestionHandler);
+        childChatView.setSuggestionHandler(suggestionHandler);
+
+        parentChatView.setOnTurnFinishedCallback(filesPanel::refresh);
+        childChatView.setOnTurnFinishedCallback(filesPanel::refresh);
     }
 
     private void loadInitialWorkspace() {
@@ -147,9 +165,24 @@ public final class MainWindow extends BorderPane {
             this.currentWorkspace = workspace;
             TopicNode root = workspaceService.getOrEnsureRootNode(workspace);
             String targetId = selectNodeId != null ? selectNodeId : root.id();
+            filesPanel.showWorkspace(workspace.id());
             refreshTree(targetId);
         } catch (SprigException ex) {
             showError("打开工作区失败", ex.getMessage());
+        }
+    }
+
+    private void handleAcceptSuggestion(BranchSuggestion suggestion) {
+        if (currentWorkspace == null || suggestion == null) {
+            return;
+        }
+        try {
+            TopicNode created = topicTreeService.createChildNode(
+                    currentWorkspace.id(), suggestion.parentNodeId(), suggestion.title());
+            filesPanel.refresh();
+            refreshTree(created.id());
+        } catch (SprigException ex) {
+            showError("采纳分支建议失败", ex.getMessage());
         }
     }
 

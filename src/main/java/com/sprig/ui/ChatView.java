@@ -2,10 +2,13 @@ package com.sprig.ui;
 
 import com.sprig.application.ChatService;
 import com.sprig.application.ChatStreamListener;
+import com.sprig.application.ModelClient;
 import com.sprig.application.SprigException;
+import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.MessageRole;
 import com.sprig.domain.RequestStatus;
+import com.sprig.domain.ToolCallSummary;
 import com.sprig.domain.TopicNode;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -45,6 +48,11 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
         void onForkRequested(String sourceNodeId, String sourceUserMessageId, String newTitle, String newPrompt, String intent);
     }
 
+    @FunctionalInterface
+    public interface BranchSuggestionHandler {
+        void onAcceptSuggestion(BranchSuggestion suggestion);
+    }
+
     private final ChatService chatService;
     private final MarkdownRenderService renderService;
     private final Map<String, String> draftByNode = new HashMap<>();
@@ -55,11 +63,15 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
     private final Button btnCopyRaw = new Button("复制原文");
     private final Button btnRetry = new Button("重试");
     private final WebView webView = new WebView();
+    private final VBox suggestionsBox = new VBox(6);
     private final TextArea txtPrompt = new TextArea();
     private final Button btnSend = new Button("发送 (Ctrl+Enter)");
     private final Button btnCancel = new Button("取消");
 
     private ForkHandler forkHandler;
+    private BranchSuggestionHandler suggestionHandler;
+    private Runnable onTurnFinishedCallback = () -> {
+    };
     private String workspaceId;
     private TopicNode currentNode;
     private MarkdownRenderService.Theme theme = MarkdownRenderService.Theme.LIGHT;
@@ -111,9 +123,14 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
         HBox.setHgrow(txtPrompt, Priority.ALWAYS);
         bottomBar.setPadding(new Insets(8, 12, 10, 12));
 
+        suggestionsBox.setPadding(new Insets(4, 12, 0, 12));
+        suggestionsBox.setVisible(false);
+        suggestionsBox.setManaged(false);
+        VBox bottomContainer = new VBox(suggestionsBox, bottomBar);
+
         setTop(topBar);
         setCenter(webView);
-        setBottom(bottomBar);
+        setBottom(bottomContainer);
     }
 
     private void bindEvents() {
@@ -132,6 +149,14 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
 
     public void setForkHandler(ForkHandler forkHandler) {
         this.forkHandler = forkHandler;
+    }
+
+    public void setSuggestionHandler(BranchSuggestionHandler suggestionHandler) {
+        this.suggestionHandler = suggestionHandler;
+    }
+
+    public void setOnTurnFinishedCallback(Runnable onTurnFinishedCallback) {
+        this.onTurnFinishedCallback = Objects.requireNonNull(onTurnFinishedCallback);
     }
 
     public TopicNode getCurrentNode() {
@@ -166,6 +191,7 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
 
         lblTitle.setText(node.title());
         txtPrompt.setText(draftByNode.getOrDefault(node.id(), ""));
+        clearSuggestions();
         reloadMessagesFromDb();
         txtPrompt.requestFocus();
     }
@@ -264,6 +290,16 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
     }
 
     @Override
+    public void onToolCall(String wsId, String nodeId, String requestId, ToolCallSummary summary) {
+        Platform.runLater(() -> {
+            if (currentNode == null || !currentNode.id().equals(nodeId)) {
+                return;
+            }
+            lblStatus.setText("工具调用: " + summary.toolName() + (summary.success() ? " (完成)" : " (失败)"));
+        });
+    }
+
+    @Override
     public void onTerminal(
             String wsId,
             String nodeId,
@@ -271,15 +307,77 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
             RequestStatus status,
             String finalText,
             String errorMessage) {
+        onTerminalDetails(wsId, nodeId, requestId, status, finalText, errorMessage, List.of(), List.of(), ModelClient.ModelCallMetrics.EMPTY);
+    }
+
+    @Override
+    public void onTerminalDetails(
+            String wsId,
+            String nodeId,
+            String requestId,
+            RequestStatus status,
+            String finalText,
+            String errorMessage,
+            List<ToolCallSummary> toolCalls,
+            List<BranchSuggestion> branchSuggestions,
+            ModelClient.ModelCallMetrics metrics) {
         Platform.runLater(() -> {
+            onTurnFinishedCallback.run();
             if (currentNode == null || !currentNode.id().equals(nodeId)) {
                 return;
             }
             liveStreamBuffer.setLength(0);
             activeRequestId = null;
             reloadMessagesFromDb();
-            lblStatus.setText(formatStatusText(status, errorMessage));
+            String statusText = formatStatusText(status, errorMessage);
+            if (toolCalls != null && !toolCalls.isEmpty()) {
+                statusText += " · 已执行 " + toolCalls.size() + " 次工具";
+            }
+            lblStatus.setText(statusText);
+            showSuggestions(branchSuggestions);
         });
+    }
+
+    private void clearSuggestions() {
+        suggestionsBox.getChildren().clear();
+        suggestionsBox.setVisible(false);
+        suggestionsBox.setManaged(false);
+    }
+
+    private void showSuggestions(List<BranchSuggestion> suggestions) {
+        clearSuggestions();
+        if (suggestions == null || suggestions.isEmpty()) {
+            return;
+        }
+        for (BranchSuggestion sug : suggestions) {
+            Label lbl = new Label("建议建枝「" + sug.title() + "」: " + sug.reason());
+            lbl.setWrapText(true);
+            HBox.setHgrow(lbl, Priority.ALWAYS);
+            Button btnAccept = new Button("采纳建枝");
+            Button btnIgnore = new Button("忽略");
+            HBox row = new HBox(8, lbl, btnAccept, btnIgnore);
+            row.setAlignment(Pos.CENTER_LEFT);
+            row.setPadding(new Insets(6, 10, 6, 10));
+            row.setStyle("-fx-background-color: rgba(128,128,128,0.12); -fx-background-radius: 4;");
+            btnAccept.setOnAction(e -> {
+                suggestionsBox.getChildren().remove(row);
+                if (suggestionsBox.getChildren().isEmpty()) {
+                    clearSuggestions();
+                }
+                if (suggestionHandler != null) {
+                    suggestionHandler.onAcceptSuggestion(sug);
+                }
+            });
+            btnIgnore.setOnAction(e -> {
+                suggestionsBox.getChildren().remove(row);
+                if (suggestionsBox.getChildren().isEmpty()) {
+                    clearSuggestions();
+                }
+            });
+            suggestionsBox.getChildren().add(row);
+        }
+        suggestionsBox.setVisible(true);
+        suggestionsBox.setManaged(true);
     }
 
     @Override

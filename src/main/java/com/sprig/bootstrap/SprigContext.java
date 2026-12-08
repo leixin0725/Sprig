@@ -5,7 +5,9 @@ import com.sprig.application.MessageRepository;
 import com.sprig.application.ModelClient;
 import com.sprig.application.NodeRepository;
 import com.sprig.application.TopicTreeService;
+import com.sprig.application.WorkspaceFileService;
 import com.sprig.application.WorkspaceRepository;
+import com.sprig.application.WorkspaceSearchService;
 import com.sprig.application.WorkspaceService;
 import com.sprig.application.WorkspaceStorage;
 import com.sprig.model.FakeModelClient;
@@ -15,6 +17,7 @@ import com.sprig.persistence.NioWorkspaceStorage;
 import com.sprig.persistence.SqliteMessageRepository;
 import com.sprig.persistence.SqliteNodeRepository;
 import com.sprig.persistence.SqliteWorkspaceRepository;
+import com.sprig.tools.AgentToolRegistry;
 
 import java.nio.file.Path;
 import java.util.Objects;
@@ -26,16 +29,22 @@ public final class SprigContext implements AutoCloseable {
 
     private final WorkspaceService workspaceService;
     private final TopicTreeService topicTreeService;
+    private final WorkspaceFileService fileService;
+    private final WorkspaceSearchService searchService;
     private final ChatService chatService;
     private final String modeLabel;
 
     private SprigContext(
             WorkspaceService workspaceService,
             TopicTreeService topicTreeService,
+            WorkspaceFileService fileService,
+            WorkspaceSearchService searchService,
             ChatService chatService,
             String modeLabel) {
         this.workspaceService = Objects.requireNonNull(workspaceService);
         this.topicTreeService = Objects.requireNonNull(topicTreeService);
+        this.fileService = Objects.requireNonNull(fileService);
+        this.searchService = Objects.requireNonNull(searchService);
         this.chatService = Objects.requireNonNull(chatService);
         this.modeLabel = modeLabel;
     }
@@ -59,9 +68,13 @@ public final class SprigContext implements AutoCloseable {
 
         WorkspaceStorage storage = new NioWorkspaceStorage(dataDir);
         WorkspaceService workspaceService = new WorkspaceService(wsRepo, nodeRepo, storage);
-        ChatService chatService = new ChatService(msgRepo, wsRepo, modelClient);
+        WorkspaceFileService fileService = new WorkspaceFileService(wsRepo, nodeRepo, storage);
+        WorkspaceSearchService searchService = new WorkspaceSearchService(db, nodeRepo, fileService);
+        AgentToolRegistry toolRegistry = new AgentToolRegistry(fileService, searchService, nodeRepo, msgRepo);
+
+        ChatService chatService = new ChatService(msgRepo, wsRepo, modelClient, toolRegistry);
         TopicTreeService topicTreeService = new TopicTreeService(wsRepo, nodeRepo, msgRepo, storage, chatService);
-        return new SprigContext(workspaceService, topicTreeService, chatService, modeLabel);
+        return new SprigContext(workspaceService, topicTreeService, fileService, searchService, chatService, modeLabel);
     }
 
     public WorkspaceService workspaceService() {
@@ -70,6 +83,14 @@ public final class SprigContext implements AutoCloseable {
 
     public TopicTreeService topicTreeService() {
         return topicTreeService;
+    }
+
+    public WorkspaceFileService fileService() {
+        return fileService;
+    }
+
+    public WorkspaceSearchService searchService() {
+        return searchService;
     }
 
     public ChatService chatService() {

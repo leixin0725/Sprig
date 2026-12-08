@@ -30,6 +30,7 @@ public final class SprigApp extends Application {
         MainWindow root = new MainWindow(
                 ctx.workspaceService(),
                 ctx.topicTreeService(),
+                ctx.fileService(),
                 ctx.chatService(),
                 ctx.modeLabel());
         Scene scene = new Scene(root, 1240, 760);
