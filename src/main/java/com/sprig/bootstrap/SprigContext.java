@@ -1,9 +1,12 @@
 package com.sprig.bootstrap;
 
 import com.sprig.application.ChatService;
+import com.sprig.application.ContextAssemblyService;
 import com.sprig.application.MessageRepository;
 import com.sprig.application.ModelClient;
 import com.sprig.application.NodeRepository;
+import com.sprig.application.ReferenceRepository;
+import com.sprig.application.ReferenceService;
 import com.sprig.application.TopicTreeService;
 import com.sprig.application.WorkspaceFileService;
 import com.sprig.application.WorkspaceRepository;
@@ -16,6 +19,7 @@ import com.sprig.persistence.DatabaseManager;
 import com.sprig.persistence.NioWorkspaceStorage;
 import com.sprig.persistence.SqliteMessageRepository;
 import com.sprig.persistence.SqliteNodeRepository;
+import com.sprig.persistence.SqliteReferenceRepository;
 import com.sprig.persistence.SqliteWorkspaceRepository;
 import com.sprig.tools.AgentToolRegistry;
 
@@ -31,6 +35,7 @@ public final class SprigContext implements AutoCloseable {
     private final TopicTreeService topicTreeService;
     private final WorkspaceFileService fileService;
     private final WorkspaceSearchService searchService;
+    private final ReferenceService referenceService;
     private final ChatService chatService;
     private final String modeLabel;
 
@@ -39,12 +44,14 @@ public final class SprigContext implements AutoCloseable {
             TopicTreeService topicTreeService,
             WorkspaceFileService fileService,
             WorkspaceSearchService searchService,
+            ReferenceService referenceService,
             ChatService chatService,
             String modeLabel) {
         this.workspaceService = Objects.requireNonNull(workspaceService);
         this.topicTreeService = Objects.requireNonNull(topicTreeService);
         this.fileService = Objects.requireNonNull(fileService);
         this.searchService = Objects.requireNonNull(searchService);
+        this.referenceService = Objects.requireNonNull(referenceService);
         this.chatService = Objects.requireNonNull(chatService);
         this.modeLabel = modeLabel;
     }
@@ -64,17 +71,21 @@ public final class SprigContext implements AutoCloseable {
         WorkspaceRepository wsRepo = new SqliteWorkspaceRepository(db);
         NodeRepository nodeRepo = new SqliteNodeRepository(db);
         MessageRepository msgRepo = new SqliteMessageRepository(db);
+        ReferenceRepository refRepo = new SqliteReferenceRepository(db);
         msgRepo.recoverInterruptedRequests();
 
         WorkspaceStorage storage = new NioWorkspaceStorage(dataDir);
         WorkspaceService workspaceService = new WorkspaceService(wsRepo, nodeRepo, storage);
         WorkspaceFileService fileService = new WorkspaceFileService(wsRepo, nodeRepo, storage);
         WorkspaceSearchService searchService = new WorkspaceSearchService(db, nodeRepo, fileService);
+        ReferenceService referenceService = new ReferenceService(refRepo, nodeRepo);
+        ContextAssemblyService contextAssemblyService = new ContextAssemblyService(nodeRepo, refRepo, fileService);
         AgentToolRegistry toolRegistry = new AgentToolRegistry(fileService, searchService, nodeRepo, msgRepo);
 
-        ChatService chatService = new ChatService(msgRepo, wsRepo, modelClient, toolRegistry);
+        ChatService chatService = new ChatService(msgRepo, wsRepo, modelClient, toolRegistry, contextAssemblyService);
         TopicTreeService topicTreeService = new TopicTreeService(wsRepo, nodeRepo, msgRepo, storage, chatService);
-        return new SprigContext(workspaceService, topicTreeService, fileService, searchService, chatService, modeLabel);
+        return new SprigContext(
+                workspaceService, topicTreeService, fileService, searchService, referenceService, chatService, modeLabel);
     }
 
     public WorkspaceService workspaceService() {
@@ -91,6 +102,10 @@ public final class SprigContext implements AutoCloseable {
 
     public WorkspaceSearchService searchService() {
         return searchService;
+    }
+
+    public ReferenceService referenceService() {
+        return referenceService;
     }
 
     public ChatService chatService() {

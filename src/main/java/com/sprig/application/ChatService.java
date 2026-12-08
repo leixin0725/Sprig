@@ -2,7 +2,9 @@ package com.sprig.application;
 
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.ChatRequestRecord;
+import com.sprig.domain.ContextReference;
 import com.sprig.domain.MessageRole;
+import com.sprig.domain.RequestInspection;
 import com.sprig.domain.RequestStatus;
 import com.sprig.domain.ToolCallSummary;
 import org.slf4j.Logger;
@@ -29,14 +31,16 @@ public final class ChatService implements AutoCloseable {
     private final WorkspaceRepository workspaceRepository;
     private final ModelClient modelClient;
     private final ToolExecutorPort toolExecutor;
+    private final ContextAssemblyService contextAssemblyService;
     private final ExecutorService executor;
     private final ConcurrentHashMap<String, ActiveRequest> activeByNode = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, RequestInspection> lastInspectionByNode = new ConcurrentHashMap<>();
 
     public ChatService(
             MessageRepository messageRepository,
             WorkspaceRepository workspaceRepository,
             ModelClient modelClient) {
-        this(messageRepository, workspaceRepository, modelClient, null);
+        this(messageRepository, workspaceRepository, modelClient, null, null);
     }
 
     public ChatService(
@@ -44,10 +48,20 @@ public final class ChatService implements AutoCloseable {
             WorkspaceRepository workspaceRepository,
             ModelClient modelClient,
             ToolExecutorPort toolExecutor) {
+        this(messageRepository, workspaceRepository, modelClient, toolExecutor, null);
+    }
+
+    public ChatService(
+            MessageRepository messageRepository,
+            WorkspaceRepository workspaceRepository,
+            ModelClient modelClient,
+            ToolExecutorPort toolExecutor,
+            ContextAssemblyService contextAssemblyService) {
         this.messageRepository = Objects.requireNonNull(messageRepository, "messageRepository must not be null");
         this.workspaceRepository = Objects.requireNonNull(workspaceRepository, "workspaceRepository must not be null");
         this.modelClient = Objects.requireNonNull(modelClient, "modelClient must not be null");
         this.toolExecutor = toolExecutor;
+        this.contextAssemblyService = contextAssemblyService;
         this.executor = Executors.newFixedThreadPool(4, runnable -> {
             Thread t = new Thread(runnable, "sprig-chat-worker");
             t.setDaemon(true);
@@ -64,7 +78,20 @@ public final class ChatService implements AutoCloseable {
         return activeByNode.containsKey(nodeId);
     }
 
+    public RequestInspection getLastInspection(String nodeId) {
+        return nodeId == null ? null : lastInspectionByNode.get(nodeId);
+    }
+
     public String sendMessage(String workspaceId, String nodeId, String rawContent, ChatStreamListener listener) {
+        return sendMessage(workspaceId, nodeId, rawContent, List.of(), listener);
+    }
+
+    public String sendMessage(
+            String workspaceId,
+            String nodeId,
+            String rawContent,
+            List<ContextReference> temporaryReferences,
+            ChatStreamListener listener) {
         Objects.requireNonNull(workspaceId, "workspaceId must not be null");
         Objects.requireNonNull(nodeId, "nodeId must not be null");
         Objects.requireNonNull(listener, "listener must not be null");
@@ -94,7 +121,7 @@ public final class ChatService implements AutoCloseable {
                 .filter(m -> !m.id().equals(assistantMsgId))
                 .toList();
 
-        launchModelExecution(workspaceId, nodeId, requestId, assistantMsgId, history, listener);
+        launchModelExecution(workspaceId, nodeId, requestId, assistantMsgId, history, temporaryReferences, listener);
         return requestId;
     }
 
@@ -130,7 +157,7 @@ public final class ChatService implements AutoCloseable {
             throw new SprigException("找不到原用户输入消息，无法重试");
         }
         List<ChatMessage> history = all.subList(0, userIdx + 1);
-        launchModelExecution(workspaceId, nodeId, requestId, record.assistantMessageId(), history, listener);
+        launchModelExecution(workspaceId, nodeId, requestId, record.assistantMessageId(), history, List.of(), listener);
         return requestId;
     }
 
@@ -173,8 +200,16 @@ public final class ChatService implements AutoCloseable {
             String requestId,
             String assistantMessageId,
             List<ChatMessage> history,
+            List<ContextReference> temporaryReferences,
             ChatStreamListener listener) {
-        ActiveRequest active = new ActiveRequest(workspaceId, nodeId, requestId, assistantMessageId, listener);
+        ContextAssemblyService.AssembledContext assembled = contextAssemblyService != null
+                ? contextAssemblyService.assemble(workspaceId, nodeId, history, temporaryReferences)
+                : null;
+        String systemPrompt = assembled != null ? assembled.systemPrompt() : null;
+        List<ChatMessage> effectiveHistory = assembled != null ? assembled.recentHistory() : history;
+
+        ActiveRequest active = new ActiveRequest(
+                workspaceId, nodeId, requestId, assistantMessageId, assembled, listener);
         if (activeByNode.putIfAbsent(nodeId, active) != null) {
             throw new SprigException("当前话题已有在途请求");
         }
@@ -182,7 +217,7 @@ public final class ChatService implements AutoCloseable {
         executor.submit(() -> {
             try {
                 ModelClient.ChatTurnRequest turnRequest = new ModelClient.ChatTurnRequest(
-                        workspaceId, nodeId, null, history, toolExecutor);
+                        workspaceId, nodeId, systemPrompt, effectiveHistory, toolExecutor);
                 ModelClient.ModelExecution execution = modelClient.streamChat(
                         turnRequest,
                         delta -> handleDelta(active, delta),
@@ -231,6 +266,7 @@ public final class ChatService implements AutoCloseable {
                     finalText,
                     terminal.status(),
                     terminal.errorMessage());
+            recordInspection(active, terminal);
             active.listener.onTerminalDetails(
                     active.workspaceId,
                     active.nodeId,
@@ -247,6 +283,22 @@ public final class ChatService implements AutoCloseable {
         }
     }
 
+    private void recordInspection(ActiveRequest active, ModelClient.ModelTerminal terminal) {
+        var assembled = active.assembled;
+        var metrics = terminal.metrics() != null ? terminal.metrics() : ModelClient.ModelCallMetrics.EMPTY;
+        lastInspectionByNode.put(active.nodeId, new RequestInspection(
+                active.requestId,
+                active.nodeId,
+                assembled != null ? assembled.totalChars() : 0,
+                assembled != null ? assembled.budgetChars() : ContextAssemblyService.TOTAL_CONTEXT_CHAR_BUDGET,
+                assembled != null ? assembled.sources() : List.of(),
+                terminal.toolCalls() != null ? terminal.toolCalls() : List.of(),
+                metrics.modelCalls(),
+                metrics.inputTokens(),
+                metrics.outputTokens(),
+                metrics.latencyMs()));
+    }
+
     @Override
     public void close() {
         executor.shutdownNow();
@@ -257,6 +309,7 @@ public final class ChatService implements AutoCloseable {
         final String nodeId;
         final String requestId;
         final String assistantMessageId;
+        final ContextAssemblyService.AssembledContext assembled;
         final ChatStreamListener listener;
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final AtomicBoolean finished = new AtomicBoolean(false);
@@ -268,11 +321,13 @@ public final class ChatService implements AutoCloseable {
                 String nodeId,
                 String requestId,
                 String assistantMessageId,
+                ContextAssemblyService.AssembledContext assembled,
                 ChatStreamListener listener) {
             this.workspaceId = workspaceId;
             this.nodeId = nodeId;
             this.requestId = requestId;
             this.assistantMessageId = assistantMessageId;
+            this.assembled = assembled;
             this.listener = listener;
         }
 

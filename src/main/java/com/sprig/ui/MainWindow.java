@@ -1,6 +1,7 @@
 package com.sprig.ui;
 
 import com.sprig.application.ChatService;
+import com.sprig.application.ReferenceService;
 import com.sprig.application.SprigException;
 import com.sprig.application.TopicTreeService;
 import com.sprig.application.WorkspaceFileService;
@@ -56,15 +57,19 @@ public final class MainWindow extends BorderPane {
             WorkspaceService workspaceService,
             TopicTreeService topicTreeService,
             WorkspaceFileService fileService,
+            ReferenceService referenceService,
             ChatService chatService,
             String modeLabel) {
         this.workspaceService = Objects.requireNonNull(workspaceService, "workspaceService must not be null");
         this.topicTreeService = Objects.requireNonNull(topicTreeService, "topicTreeService must not be null");
         this.filesPanel = new WorkspaceFilesPanel(Objects.requireNonNull(fileService, "fileService must not be null"));
+        Objects.requireNonNull(referenceService, "referenceService must not be null");
         Objects.requireNonNull(chatService, "chatService must not be null");
         MarkdownRenderService renderService = new MarkdownRenderService();
         this.parentChatView = new ChatView(chatService, renderService);
         this.childChatView = new ChatView(chatService, renderService);
+        this.parentChatView.configureContextServices(referenceService, fileService, topicTreeService);
+        this.childChatView.configureContextServices(referenceService, fileService, topicTreeService);
         this.lblModeBadge.setText(modeLabel == null ? "" : modeLabel);
         initLayout();
         bindEvents();

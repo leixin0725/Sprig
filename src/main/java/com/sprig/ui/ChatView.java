@@ -3,10 +3,18 @@ package com.sprig.ui;
 import com.sprig.application.ChatService;
 import com.sprig.application.ChatStreamListener;
 import com.sprig.application.ModelClient;
+import com.sprig.application.ReferenceService;
 import com.sprig.application.SprigException;
+import com.sprig.application.TopicTreeService;
+import com.sprig.application.WorkspaceFileService;
 import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.ChatMessage;
+import com.sprig.domain.ContextReference;
+import com.sprig.domain.ContextSourceReport;
 import com.sprig.domain.MessageRole;
+import com.sprig.domain.ReferenceScope;
+import com.sprig.domain.ReferenceTargetType;
+import com.sprig.domain.RequestInspection;
 import com.sprig.domain.RequestStatus;
 import com.sprig.domain.ToolCallSummary;
 import com.sprig.domain.TopicNode;
@@ -18,6 +26,7 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.input.Clipboard;
@@ -32,11 +41,13 @@ import javafx.scene.web.WebEngine;
 import javafx.scene.web.WebView;
 import javafx.util.StringConverter;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * 可复用的单节点对话面板（阶段 02 父子双栏直接复用两个实例）。
@@ -56,9 +67,12 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
     private final ChatService chatService;
     private final MarkdownRenderService renderService;
     private final Map<String, String> draftByNode = new HashMap<>();
+    private final List<ContextReference> temporaryRefs = new ArrayList<>();
 
     private final Label lblTitle = new Label("未选择话题");
     private final Label lblStatus = new Label("就绪");
+    private final Button btnRefs = new Button("引用");
+    private final Button btnInspect = new Button("请求检查");
     private final Button btnFork = new Button("改写建枝");
     private final Button btnCopyRaw = new Button("复制原文");
     private final Button btnRetry = new Button("重试");
@@ -68,6 +82,9 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
     private final Button btnSend = new Button("发送 (Ctrl+Enter)");
     private final Button btnCancel = new Button("取消");
 
+    private ReferenceService referenceService;
+    private WorkspaceFileService fileService;
+    private TopicTreeService topicTreeService;
     private ForkHandler forkHandler;
     private BranchSuggestionHandler suggestionHandler;
     private Runnable onTurnFinishedCallback = () -> {
@@ -94,7 +111,7 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
 
         HBox header = new HBox(10, lblTitle, lblStatus);
         header.setAlignment(Pos.CENTER_LEFT);
-        HBox headerActions = new HBox(8, btnFork, btnCopyRaw, btnRetry);
+        HBox headerActions = new HBox(8, btnRefs, btnInspect, btnFork, btnCopyRaw, btnRetry);
         headerActions.setAlignment(Pos.CENTER_RIGHT);
         HBox.setHgrow(header, Priority.ALWAYS);
         HBox topBar = new HBox(10, header, headerActions);
@@ -139,12 +156,23 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
         btnRetry.setOnAction(e -> retryLast());
         btnCopyRaw.setOnAction(e -> copyRawConversation());
         btnFork.setOnAction(e -> openForkDialog());
+        btnRefs.setOnAction(e -> openReferencesDialog());
+        btnInspect.setOnAction(e -> openInspectionDialog());
         txtPrompt.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (event.getCode() == KeyCode.ENTER && event.isControlDown()) {
                 event.consume();
                 submitPrompt();
             }
         });
+    }
+
+    public void configureContextServices(
+            ReferenceService referenceService,
+            WorkspaceFileService fileService,
+            TopicTreeService topicTreeService) {
+        this.referenceService = referenceService;
+        this.fileService = fileService;
+        this.topicTreeService = topicTreeService;
     }
 
     public void setForkHandler(ForkHandler forkHandler) {
@@ -223,7 +251,9 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
         }
         try {
             liveStreamBuffer.setLength(0);
-            activeRequestId = chatService.sendMessage(workspaceId, currentNode.id(), text, this);
+            List<ContextReference> tempSnapshot = List.copyOf(temporaryRefs);
+            activeRequestId = chatService.sendMessage(workspaceId, currentNode.id(), text, tempSnapshot, this);
+            temporaryRefs.clear();
             txtPrompt.clear();
             draftByNode.remove(currentNode.id());
             reloadMessagesFromDb();
@@ -433,6 +463,162 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
         btnRetry.setDisable(!retryable);
         boolean hasUserMsg = renderedMessages.stream().anyMatch(m -> m.role() == MessageRole.USER);
         btnFork.setDisable(currentNode == null || archived || !hasUserMsg || forkHandler == null);
+        btnRefs.setDisable(currentNode == null || archived || referenceService == null);
+        btnInspect.setDisable(currentNode == null || chatService.getLastInspection(currentNode.id()) == null);
+    }
+
+    private void openReferencesDialog() {
+        if (workspaceId == null || currentNode == null || referenceService == null) {
+            return;
+        }
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("上下文引用管理: " + currentNode.title());
+        dialog.setHeaderText("固定引用持续作用于本节点；临时引用仅作用于下一次发送");
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+
+        ListView<String> pinnedList = new ListView<>();
+        ListView<String> tempList = new ListView<>();
+        Runnable refreshLists = () -> {
+            var pinned = referenceService.listPinnedReferences(currentNode.id());
+            pinnedList.getItems().setAll(pinned.stream()
+                    .map(r -> "[" + r.targetType() + "] " + r.displayLabel() + " (" + r.targetRef() + ")")
+                    .toList());
+            tempList.getItems().setAll(temporaryRefs.stream()
+                    .map(r -> "[" + r.targetType() + "] " + r.displayLabel() + " (" + r.targetRef() + ")")
+                    .toList());
+        };
+        refreshLists.run();
+
+        ComboBox<String> filePicker = new ComboBox<>();
+        if (fileService != null) {
+            filePicker.getItems().setAll(fileService.listFiles(workspaceId, null, false).stream()
+                    .map(WorkspaceFileService.WorkspaceFileEntry::relativePath)
+                    .toList());
+        }
+        filePicker.setPromptText("选择工作区文件");
+        filePicker.setPrefWidth(260);
+
+        Button btnPinFile = new Button("固定文件");
+        Button btnTempFile = new Button("临时引用文件");
+        btnPinFile.setOnAction(e -> {
+            String path = filePicker.getValue();
+            if (path != null) {
+                referenceService.pinReference(currentNode.id(), ReferenceTargetType.FILE, path, path);
+                refreshLists.run();
+            }
+        });
+        btnTempFile.setOnAction(e -> {
+            String path = filePicker.getValue();
+            if (path != null) {
+                temporaryRefs.add(new ContextReference(
+                        "tmp-" + UUID.randomUUID(), currentNode.id(), ReferenceTargetType.FILE,
+                        path, path, ReferenceScope.TEMPORARY, Instant.now()));
+                refreshLists.run();
+            }
+        });
+
+        ComboBox<TopicNode> nodePicker = new ComboBox<>();
+        if (topicTreeService != null) {
+            nodePicker.getItems().setAll(topicTreeService.listActiveNodes(workspaceId).stream()
+                    .filter(n -> !n.id().equals(currentNode.id()))
+                    .toList());
+        }
+        nodePicker.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(TopicNode n) {
+                return n == null ? "" : n.title();
+            }
+
+            @Override
+            public TopicNode fromString(String s) {
+                return null;
+            }
+        });
+        nodePicker.setPromptText("选择话题节点");
+        nodePicker.setPrefWidth(260);
+
+        Button btnPinNode = new Button("固定节点");
+        Button btnTempNode = new Button("临时引用节点");
+        btnPinNode.setOnAction(e -> {
+            TopicNode target = nodePicker.getValue();
+            if (target != null) {
+                referenceService.pinReference(currentNode.id(), ReferenceTargetType.NODE, target.id(), target.title());
+                refreshLists.run();
+            }
+        });
+        btnTempNode.setOnAction(e -> {
+            TopicNode target = nodePicker.getValue();
+            if (target != null) {
+                temporaryRefs.add(new ContextReference(
+                        "tmp-" + UUID.randomUUID(), currentNode.id(), ReferenceTargetType.NODE,
+                        target.id(), target.title(), ReferenceScope.TEMPORARY, Instant.now()));
+                refreshLists.run();
+            }
+        });
+
+        Button btnUnpin = new Button("解除选中固定引用");
+        btnUnpin.setOnAction(e -> {
+            int idx = pinnedList.getSelectionModel().getSelectedIndex();
+            var pinned = referenceService.listPinnedReferences(currentNode.id());
+            if (idx >= 0 && idx < pinned.size()) {
+                referenceService.unpinReference(pinned.get(idx).id());
+                refreshLists.run();
+            }
+        });
+
+        pinnedList.setPrefHeight(110);
+        tempList.setPrefHeight(80);
+        VBox box = new VBox(8,
+                new HBox(8, filePicker, btnPinFile, btnTempFile),
+                new HBox(8, nodePicker, btnPinNode, btnTempNode),
+                new Label("固定引用（持久化）:"), pinnedList, btnUnpin,
+                new Label("临时引用（仅本次发送）:"), tempList);
+        box.setPadding(new Insets(10));
+        box.setPrefWidth(540);
+        dialog.getDialogPane().setContent(box);
+        dialog.showAndWait();
+    }
+
+    private void openInspectionDialog() {
+        if (currentNode == null) {
+            return;
+        }
+        RequestInspection ins = chatService.getLastInspection(currentNode.id());
+        if (ins == null) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("请求 ID: ").append(ins.requestId()).append("\n");
+        sb.append("上下文字符占用: ").append(ins.totalChars()).append(" / ").append(ins.budgetChars()).append("\n");
+        sb.append("模型调用次数: ").append(ins.modelCalls())
+                .append(" | Token (入/出): ").append(ins.inputTokens()).append(" / ").append(ins.outputTokens())
+                .append(" | 延迟: ").append(ins.latencyMs()).append(" ms\n\n");
+        sb.append("== 上下文来源明细 ==\n");
+        for (ContextSourceReport src : ins.sources()) {
+            sb.append("- [").append(src.loadMode()).append("] ").append(src.label())
+                    .append(" (").append(src.charsUsed()).append(" chars) - ").append(src.note()).append("\n");
+        }
+        sb.append("\n== 工具调用记录 ==\n");
+        if (ins.toolCalls().isEmpty()) {
+            sb.append("（本轮未调用工具）\n");
+        } else {
+            for (ToolCallSummary tc : ins.toolCalls()) {
+                sb.append("- ").append(tc.toolName()).append(tc.success() ? " [成功] " : " [失败] ")
+                        .append("参数: ").append(tc.argumentsPreview()).append("\n");
+            }
+        }
+
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("请求与用量检查");
+        dialog.setHeaderText("最近一次请求上下文来源与工具调用记录");
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+        TextArea area = new TextArea(sb.toString());
+        area.setEditable(false);
+        area.setWrapText(true);
+        area.setPrefRowCount(18);
+        area.setPrefColumnCount(62);
+        dialog.getDialogPane().setContent(area);
+        dialog.showAndWait();
     }
 
     private void openForkDialog() {

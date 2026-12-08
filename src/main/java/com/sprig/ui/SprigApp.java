@@ -31,6 +31,7 @@ public final class SprigApp extends Application {
                 ctx.workspaceService(),
                 ctx.topicTreeService(),
                 ctx.fileService(),
+                ctx.referenceService(),
                 ctx.chatService(),
                 ctx.modeLabel());
         Scene scene = new Scene(root, 1240, 760);
