@@ -2,6 +2,9 @@ package com.sprig.persistence;
 
 import com.sprig.application.MessageRepository;
 import com.sprig.application.SprigException;
+import com.sprig.domain.ChatEvent;
+import com.sprig.domain.BranchSuggestion;
+import com.sprig.domain.ToolCallSummary;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.ChatRequestRecord;
 import com.sprig.domain.MessageRole;
@@ -170,6 +173,18 @@ public final class SqliteMessageRepository implements MessageRepository {
                 reqStmt.setString(4, requestId);
                 reqStmt.executeUpdate();
 
+                if (status == RequestStatus.PENDING) {
+                    // 原地重试将替换正文，已发生的调用与决策仍归属于该消息，排列在新正文之前。
+                    try (var reset = conn.prepareStatement("""
+                            UPDATE chat_events SET text_offset = 0,
+                                decision = CASE WHEN tool_name IS NOT NULL AND success IS NULL
+                                    THEN 'INTERRUPTED' ELSE decision END
+                            WHERE message_id = ?
+                            """)) {
+                        reset.setString(1, assistantMessageId);
+                        reset.executeUpdate();
+                    }
+                }
                 conn.commit();
             } catch (SQLException ex) {
                 conn.rollback();
@@ -267,6 +282,130 @@ public final class SqliteMessageRepository implements MessageRepository {
             }
         } catch (SQLException ex) {
             throw new SprigException("复制分叉前历史消息失败", ex);
+        }
+    }
+
+    @Override
+    public List<ChatEvent> events(String nodeId) {
+        String sql = """
+                SELECT e.*, m.node_id, m.status, n.workspace_id
+                FROM chat_messages m JOIN chat_events e ON e.message_id = m.id
+                JOIN nodes n ON n.id = m.node_id
+                WHERE m.node_id = ? ORDER BY m.seq, e.seq
+                """;
+        try (Connection conn = databaseManager.openConnection();
+             var stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, nodeId);
+            List<ChatEvent> events = new ArrayList<>();
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    events.add(mapEvent(rs));
+                }
+            }
+            return List.copyOf(events);
+        } catch (SQLException ex) {
+            throw new SprigException("读取聊天事件失败", ex);
+        }
+    }
+
+    private static ChatEvent mapEvent(ResultSet rs) throws SQLException {
+        String tool = rs.getString("tool_name");
+        ToolCallSummary summary = rs.getObject("success") == null ? null :
+                new ToolCallSummary(tool, rs.getString("arguments_preview"),
+                        rs.getString("result_preview"), rs.getBoolean("success"));
+        String id = rs.getString("suggestion_id");
+        BranchSuggestion suggestion = id == null ? null :
+                new BranchSuggestion(id, rs.getString("workspace_id"), rs.getString("node_id"),
+                        rs.getString("title"), rs.getString("intent"), rs.getString("reason"));
+        String decision = rs.getString("decision");
+        if (tool != null && summary == null && !RequestStatus.valueOf(rs.getString("status")).isInFlight()) {
+            decision = "INTERRUPTED";
+        }
+        return new ChatEvent(rs.getString("message_id"), rs.getInt("seq"), rs.getInt("text_offset"),
+                tool, summary, suggestion, decision);
+    }
+
+    @Override
+    public int startTool(String messageId, String precedingText, String toolName) {
+        String sql = "INSERT INTO chat_events(message_id, text_offset, tool_name) VALUES(?, ?, ?) RETURNING seq";
+        try (Connection conn = databaseManager.openConnection()) {
+            conn.setAutoCommit(false);
+            try (var save = conn.prepareStatement("UPDATE chat_messages SET content = ? WHERE id = ?");
+                 var insert = conn.prepareStatement(sql)) {
+                save.setString(1, precedingText);
+                save.setString(2, messageId);
+                save.executeUpdate();
+                insert.setString(1, messageId);
+                insert.setInt(2, precedingText.length());
+                insert.setString(3, toolName);
+                int sequence;
+                try (var result = insert.executeQuery()) {
+                    result.next();
+                    sequence = result.getInt("seq");
+                }
+                conn.commit();
+                return sequence;
+            } catch (SQLException error) {
+                conn.rollback();
+                throw error;
+            }
+        } catch (SQLException ex) {
+            throw new SprigException("保存工具开始状态失败", ex);
+        }
+    }
+
+    @Override
+    public void finishTool(int sequence, ToolCallSummary summary) {
+        String sql = "UPDATE chat_events SET arguments_preview=?, result_preview=?, success=? WHERE seq=?";
+        try (Connection conn = databaseManager.openConnection();
+             var stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, summary.argumentsPreview());
+            stmt.setString(2, summary.resultPreview());
+            stmt.setBoolean(3, summary.success());
+            stmt.setInt(4, sequence);
+            stmt.executeUpdate();
+        } catch (SQLException ex) {
+            throw new SprigException("保存工具执行结果失败", ex);
+        }
+    }
+
+    @Override
+    public void addSuggestion(String messageId, int offset, BranchSuggestion suggestion) {
+        String sql = """
+                INSERT INTO chat_events(message_id, text_offset, suggestion_id, title, intent, reason, decision)
+                VALUES (?, ?, ?, ?, ?, ?, 'PENDING')
+                """;
+        try (Connection conn = databaseManager.openConnection();
+             var stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, messageId);
+            stmt.setInt(2, offset);
+            stmt.setString(3, suggestion.id());
+            stmt.setString(4, suggestion.title());
+            stmt.setString(5, suggestion.intent());
+            stmt.setString(6, suggestion.reason());
+            stmt.executeUpdate();
+        } catch (SQLException ex) {
+            throw new SprigException("保存分支提议失败", ex);
+        }
+    }
+
+    @Override
+    public String rejectSuggestion(String id) {
+        String sql = """
+                UPDATE chat_events SET decision='REJECTED' WHERE suggestion_id=? AND decision='PENDING'
+                RETURNING (SELECT node_id FROM chat_messages WHERE id=chat_events.message_id) AS node_id
+                """;
+        try (Connection conn = databaseManager.openConnection();
+             var stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, id);
+            try (var result = stmt.executeQuery()) {
+                if (!result.next()) {
+                    throw new SprigException("提议已处理或不存在");
+                }
+                return result.getString("node_id");
+            }
+        } catch (SQLException ex) {
+            throw new SprigException("未能拒绝分支提议", ex);
         }
     }
 

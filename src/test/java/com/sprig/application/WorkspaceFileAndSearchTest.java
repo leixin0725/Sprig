@@ -11,6 +11,9 @@ import com.sprig.persistence.SqliteWorkspaceRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -108,6 +111,39 @@ class WorkspaceFileAndSearchTest {
             assertTrue(afterArchive.isEmpty());
             assertFalse(fileService.listFiles(ws.id(), null, false).stream()
                     .anyMatch(f -> f.relativePath().contains(branch.id())));
+        }
+    }
+
+    @Test
+    void loadsOnlyLocalWorkspaceBitmapsWithoutExtendingTextFileAccess() throws Exception {
+        DatabaseManager db = new DatabaseManager(tempDir.resolve("images.db"));
+        db.initializeSchema();
+        var workspaces = new SqliteWorkspaceRepository(db);
+        var nodes = new SqliteNodeRepository(db);
+        var storage = new NioWorkspaceStorage(tempDir);
+        var service = new WorkspaceService(workspaces, nodes, storage);
+        Workspace ws = service.createWorkspace("图片");
+        var files = new WorkspaceFileService(workspaces, nodes, storage);
+        Path base = storage.resolveWorkspaceRoot(ws.rootRelativePath());
+        String doc = "files/notes.md";
+        BufferedImage bitmap = new BufferedImage(2, 3, BufferedImage.TYPE_INT_RGB);
+        for (String type : List.of("png", "jpeg", "gif")) {
+            Path image = base.resolve("files/a b+." + type);
+            assertTrue(ImageIO.write(bitmap, type, image.toFile()));
+            assertTrue(files.readMarkdownImage(ws.id(), doc, "a%20b+." + type)
+                    .orElseThrow().startsWith("data:image/" + type + ";base64,"));
+            assertTrue(files.readMarkdownImage(ws.id(), null, "files/a%20b+." + type).isPresent());
+            assertThrows(SprigException.class, () -> files.readTextFile(ws.id(), "files/a b+." + type));
+        }
+        String nodeFile = service.getOrEnsureRootNode(ws).dirRelativePath() + "/image.png";
+        Files.copy(base.resolve("files/a b+.png"), base.resolve(nodeFile));
+        assertTrue(files.readMarkdownImage(ws.id(), doc, "../" + nodeFile).isPresent());
+        Files.copy(base.resolve("files/a b+.png"), base.resolve("secret.png"));
+        Files.writeString(base.resolve("files/bad.png"), "<svg onload='alert(1)'/>");
+        for (String bad : List.of("../secret.png", "%2e%2e/secret.png", "../../outside.png", "bad.png",
+                "http://example.com/test.png", "//server/test.png", "file:///test.png",
+                "data:image/png;base64,AAAA", "%00.png", "C:/test.png", "missing.png")) {
+            assertTrue(files.readMarkdownImage(ws.id(), doc, bad).isEmpty(), bad);
         }
     }
 }

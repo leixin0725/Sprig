@@ -1,22 +1,31 @@
 package com.sprig.ui;
 
 import org.commonmark.Extension;
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension;
 import org.commonmark.ext.gfm.tables.TablesExtension;
+import org.commonmark.ext.task.list.items.TaskListItemsExtension;
+import org.commonmark.node.Image;
+import org.commonmark.node.Link;
 import org.commonmark.node.Node;
+import org.commonmark.node.Text;
 import org.commonmark.parser.Parser;
+import org.commonmark.renderer.NodeRenderer;
 import org.commonmark.renderer.html.HtmlRenderer;
+import org.commonmark.renderer.html.HtmlWriter;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
 
-/**
- * 阶段 00 Markdown 渲染服务：使用 commonmark-java + GFM 表格扩展，转义原始 HTML 并内联双主题样式。
- */
+/** 聊天与文档共用 Markdown 解析和受限阅读页面。 */
 public final class MarkdownRenderService {
-
     public enum Theme {
         LIGHT("/styles/markdown-light.css"),
         DARK("/styles/markdown-dark.css");
@@ -32,60 +41,122 @@ public final class MarkdownRenderService {
         }
     }
 
-    private final Parser parser;
-    private final HtmlRenderer renderer;
-    private final String lightCss;
-    private final String darkCss;
+    private static final List<Extension> EXTENSIONS = List.of(
+            TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create());
+    private static final String BASE_CSS = resource("/styles/markdown.css");
+    private static final String LIGHT_CSS = resource(Theme.LIGHT.resourcePath());
+    private static final String DARK_CSS = resource(Theme.DARK.resourcePath());
+    private final Parser parser = Parser.builder().extensions(EXTENSIONS).build();
+    private final HtmlRenderer renderer = HtmlRenderer.builder()
+            .extensions(EXTENSIONS)
+            .escapeHtml(true)
+            .sanitizeUrls(true)
+            .softbreak("<br>\n")
+            .attributeProviderFactory(context -> MarkdownRenderService::restrictResources)
+            .nodeRendererFactory(context -> new HighlightRenderer(context.getWriter()))
+            .build();
 
-    public MarkdownRenderService() {
-        List<Extension> extensions = List.of(TablesExtension.create());
-        this.parser = Parser.builder().extensions(extensions).build();
-        this.renderer = HtmlRenderer.builder()
-                .extensions(extensions)
-                .escapeHtml(true)
-                .sanitizeUrls(true)
-                .build();
-        this.lightCss = loadCss(Theme.LIGHT.resourcePath());
-        this.darkCss = loadCss(Theme.DARK.resourcePath());
+    private static void restrictResources(Node node, String tag, Map<String, String> attributes) {
+        // 解析后的 URL 也不能直接交给 WebKit，图片稍后由 Java 校验工作区边界。
+        if (node instanceof Image) {
+            String src = attributes.remove("src");
+            if (src != null && !src.isBlank() && !src.contains(":") && !src.startsWith("/")) {
+                attributes.put("data-image", src);
+            }
+        } else if (node instanceof Link) {
+            String href = attributes.remove("href");
+            if (href != null && !href.isBlank()) {
+                attributes.putIfAbsent("title", href);
+            }
+        }
     }
 
     public String renderToBodyHtml(String markdown) {
-        if (markdown == null || markdown.isEmpty()) {
-            return "";
-        }
-        Node document = parser.parse(markdown);
-        return renderer.render(document);
+        return markdown == null || markdown.isEmpty() ? "" : renderer.render(parser.parse(markdown));
     }
 
     public String renderFullDocument(String markdown, Theme theme) {
-        Objects.requireNonNull(theme, "theme must not be null");
-        String css = theme == Theme.DARK ? darkCss : lightCss;
-        String bodyHtml = renderToBodyHtml(markdown);
+        return document(renderToBodyHtml(markdown), theme, "", "", "");
+    }
+
+    String readingDocument(Theme theme) {
+        return document("", theme, Assets.SCRIPT_POLICY, Assets.FONT,
+                "<script>" + Assets.HIGHLIGHT + "</script><script>" + Assets.READER + "</script>");
+    }
+
+    private static String document(String body, Theme theme, String policy, String font, String scripts) {
         return """
                 <!DOCTYPE html>
                 <html lang="zh-CN">
                 <head>
                 <meta charset="UTF-8">
-                <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
-                <style>
-                %s
-                </style>
+                <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; %s">
+                <style>%s%s</style>
+                <style id="palette">%s</style>
                 </head>
-                <body>
-                %s
-                </body>
+                <body><main>%s</main>%s</body>
                 </html>
-                """.formatted(css, bodyHtml);
+                """.formatted(policy, font, BASE_CSS, palette(theme), body, scripts);
     }
 
-    private static String loadCss(String resourcePath) {
-        try (InputStream in = MarkdownRenderService.class.getResourceAsStream(resourcePath)) {
+    static String palette(Theme theme) {
+        return Objects.requireNonNull(theme) == Theme.DARK ? DARK_CSS : LIGHT_CSS;
+    }
+
+    private static String resource(String path) {
+        return new String(bytes(path), StandardCharsets.UTF_8).replace("\r\n", "\n");
+    }
+
+    private static byte[] bytes(String path) {
+        try (var in = MarkdownRenderService.class.getResourceAsStream(path)) {
             if (in == null) {
-                throw new IllegalStateException("Missing CSS resource on classpath: " + resourcePath);
+                throw new IllegalStateException("缺少阅读区资源 " + path);
             }
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            return in.readAllBytes();
         } catch (IOException ex) {
-            throw new IllegalStateException("Failed to load CSS resource: " + resourcePath, ex);
+            throw new IllegalStateException("加载阅读区资源失败 " + path, ex);
+        }
+    }
+
+    private static final class Assets {
+        static final String HIGHLIGHT = resource("/reading/highlight.min.js");
+        static final String READER = resource("/reading/reader.js");
+        static final String SCRIPT_POLICY = "script-src " + hash(HIGHLIGHT) + " " + hash(READER) + ";";
+        static final String FONT = "@font-face{font-family:Lucide;src:url(data:font/ttf;base64,"
+                + Base64.getEncoder().encodeToString(bytes("/icons/lucide.ttf")) + ") format('truetype')}";
+
+        private static String hash(String script) {
+            try {
+                byte[] digest = MessageDigest.getInstance("SHA-256").digest(script.getBytes(StandardCharsets.UTF_8));
+                return "'sha256-" + Base64.getEncoder().encodeToString(digest) + "'";
+            } catch (NoSuchAlgorithmException ex) {
+                throw new IllegalStateException(ex);
+            }
+        }
+    }
+
+    // 只处理正文文本，代码节点和 HTML 转义由 CommonMark 负责。
+    private record HighlightRenderer(HtmlWriter writer) implements NodeRenderer {
+        private static final Pattern MARK = Pattern.compile("==([^=\\n]+)==");
+
+        @Override
+        public Set<Class<? extends Node>> getNodeTypes() {
+            return Set.of(Text.class);
+        }
+
+        @Override
+        public void render(Node node) {
+            String text = ((Text) node).getLiteral();
+            var match = MARK.matcher(text);
+            int start = 0;
+            while (match.find()) {
+                writer.text(text.substring(start, match.start()));
+                writer.tag("mark");
+                writer.text(match.group(1));
+                writer.tag("/mark");
+                start = match.end();
+            }
+            writer.text(text.substring(start));
         }
     }
 }

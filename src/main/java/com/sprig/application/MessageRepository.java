@@ -1,5 +1,8 @@
 package com.sprig.application;
 
+import com.sprig.domain.ChatEvent;
+import com.sprig.domain.BranchSuggestion;
+import com.sprig.domain.ToolCallSummary;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.ChatRequestRecord;
 import com.sprig.domain.RequestStatus;
@@ -29,6 +32,26 @@ public interface MessageRepository {
             RequestStatus status,
             String errorMessage
     );
+
+    default List<ChatEvent> events(String nodeId) {
+        return List.of();
+    }
+
+    default int startTool(String messageId, String precedingText, String toolName) {
+        throw new UnsupportedOperationException("仓储未支持工具记录");
+    }
+
+    default void finishTool(int sequence, ToolCallSummary summary) {
+        throw new UnsupportedOperationException("仓储未支持工具记录");
+    }
+
+    default void addSuggestion(String messageId, int offset, BranchSuggestion suggestion) {
+        throw new UnsupportedOperationException("仓储未支持分支提议");
+    }
+
+    default String rejectSuggestion(String id) {
+        throw new UnsupportedOperationException("仓储未支持分支提议");
+    }
 
     int recoverInterruptedRequests();
 

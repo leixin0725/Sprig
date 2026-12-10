@@ -61,6 +61,7 @@ public final class DatabaseManager {
                         dir_rel_path TEXT NOT NULL,
                         fork_source_message_id TEXT,
                         fork_intent TEXT,
+                        fork_kind TEXT,
                         archived INTEGER NOT NULL DEFAULT 0,
                         created_at TEXT NOT NULL,
                         updated_at TEXT NOT NULL,
@@ -116,6 +117,8 @@ public final class DatabaseManager {
                         value TEXT NOT NULL
                     );
                     """);
+            ensureForkKind(stmt);
+            createChatEvents(stmt);
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_nodes_workspace ON nodes(workspace_id);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_messages_node_seq ON chat_messages(node_id, seq);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_requests_node_status ON chat_requests(node_id, status);");
@@ -123,5 +126,37 @@ public final class DatabaseManager {
         } catch (SQLException ex) {
             throw new SprigException("初始化数据库表结构失败", ex);
         }
+    }
+
+    private static void ensureForkKind(Statement stmt) throws SQLException {
+        try (var columns = stmt.executeQuery("PRAGMA table_info(nodes)")) {
+            while (columns.next()) {
+                if ("fork_kind".equals(columns.getString("name"))) {
+                    return;
+                }
+            }
+        }
+        stmt.execute("ALTER TABLE nodes ADD COLUMN fork_kind TEXT");
+    }
+
+    private static void createChatEvents(Statement stmt) throws SQLException {
+        stmt.execute("""
+                CREATE TABLE IF NOT EXISTS chat_events (
+                    seq INTEGER PRIMARY KEY,
+                    message_id TEXT NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+                    text_offset INTEGER NOT NULL,
+                    tool_name TEXT,
+                    arguments_preview TEXT,
+                    result_preview TEXT,
+                    success INTEGER,
+                    suggestion_id TEXT UNIQUE,
+                    title TEXT,
+                    intent TEXT,
+                    reason TEXT,
+                    decision TEXT,
+                    created_node_id TEXT
+                )
+                """);
+        stmt.execute("CREATE INDEX IF NOT EXISTS idx_events_message ON chat_events(message_id, seq)");
     }
 }

@@ -48,10 +48,19 @@ public interface ModelClient {
     ) {
     }
 
+    @FunctionalInterface
+    interface ToolListener extends Consumer<ToolCallSummary> {
+        default void started(String toolName, String precedingText) {
+        }
+
+        default void suggested(BranchSuggestion suggestion) {
+        }
+    }
+
     ModelExecution streamChat(
             ChatTurnRequest turnRequest,
             Consumer<String> onDelta,
-            Consumer<ToolCallSummary> onToolCall,
+            ToolListener onToolCall,
             Consumer<ModelTerminal> onTerminal
     );
 }

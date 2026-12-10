@@ -1,5 +1,6 @@
 package com.sprig.application;
 
+import com.sprig.domain.ContextReference;
 import com.sprig.domain.TopicNode;
 
 import java.util.List;
@@ -10,7 +11,12 @@ import java.util.Optional;
  */
 public interface NodeRepository {
 
-    void insert(TopicNode node);
+    default void insert(TopicNode node) {
+        insert(node, null, null);
+    }
+
+    /** 节点、初始引用和提议处理结果必须同时提交，避免失败重试时重复建枝。 */
+    void insert(TopicNode node, ContextReference initialReference, String suggestionId);
 
     Optional<TopicNode> findById(String nodeId);
 

@@ -35,11 +35,18 @@ public final class ContextAssemblyService {
     private final NodeRepository nodeRepository;
     private final ReferenceRepository referenceRepository;
     private final WorkspaceFileService fileService;
+    private final MessageRepository messageRepository;
 
     public ContextAssemblyService(
             NodeRepository nodeRepository,
             ReferenceRepository referenceRepository,
             WorkspaceFileService fileService) {
+        this(nodeRepository, referenceRepository, fileService, null);
+    }
+
+    public ContextAssemblyService(NodeRepository nodeRepository, ReferenceRepository referenceRepository,
+                                  WorkspaceFileService fileService, MessageRepository messageRepository) {
+        this.messageRepository = messageRepository;
         this.nodeRepository = Objects.requireNonNull(nodeRepository);
         this.referenceRepository = Objects.requireNonNull(referenceRepository);
         this.fileService = Objects.requireNonNull(fileService);
@@ -51,6 +58,7 @@ public final class ContextAssemblyService {
             List<ChatMessage> fullHistory,
             List<ContextReference> temporaryReferences) {
         TopicNode current = nodeRepository.findById(nodeId)
+                .filter(n -> n.workspaceId().equals(workspaceId))
                 .orElseThrow(() -> new SprigException("话题节点不存在: " + nodeId));
 
         StringBuilder sys = new StringBuilder();
@@ -67,7 +75,13 @@ public final class ContextAssemblyService {
 
         // 分叉起因提示
         if (current.forkSourceMessageId() != null || (current.forkIntent() != null && !current.forkIntent().isBlank())) {
-            String forkNote = "\n## 分叉背景线索\n- 本话题由历史提问改写建枝而来，旧分支在该改写点之后的回答不作为当前分支结论。"
+            String origin = switch (current.forkKind()) {
+                case MESSAGE -> "本话题从一条消息建立，来源内容以当前有效引用为准。";
+                case REGENERATE -> "本话题重新生成历史提问的回复，原回答及后续内容不作为当前分支结论。";
+                case EDIT -> "本话题由历史提问改写建枝而来，旧分支在该改写点之后的回答不作为当前分支结论。";
+                case NONE -> "本话题为独立分支。";
+            };
+            String forkNote = "\n## 分叉背景线索\n- " + origin
                     + (current.forkIntent() != null && !current.forkIntent().isBlank()
                             ? "\n- 分叉意图：" + current.forkIntent()
                             : "")
@@ -85,8 +99,13 @@ public final class ContextAssemblyService {
         }
         explicitRefs.addAll(referenceRepository.findByNodeId(nodeId));
 
+        List<MessageBlock> messages = new ArrayList<>();
         for (ContextReference ref : explicitRefs) {
-            remaining = appendReference(workspaceId, ref, sys, sources, loadedKeys, remaining);
+            if (ref.targetType() == ReferenceTargetType.MESSAGE) {
+                remaining = appendMessage(workspaceId, ref, sys, sources, loadedKeys, remaining, messages);
+            } else {
+                remaining = appendReference(workspaceId, ref, sys, sources, loadedKeys, remaining);
+            }
         }
 
         // 2. 推荐本节点认知文件
@@ -106,12 +125,75 @@ public final class ContextAssemblyService {
 
         // 4. 截取近期本节点历史（受消息条数与剩余字符预算约束）
         List<ChatMessage> recent = selectRecentHistory(fullHistory, remaining);
+        deduplicateHistory(sys, sources, messages, recent);
         int historyChars = recent.stream().mapToInt(m -> m.content().length()).sum();
         sources.add(new ContextSourceReport(
                 "近期本节点对话", "history:" + nodeId, "RECENT_" + recent.size(), historyChars, "共 " + recent.size() + " 条"));
 
         int totalChars = sys.length() + historyChars;
         return new AssembledContext(sys.toString(), recent, List.copyOf(sources), totalChars, TOTAL_CONTEXT_CHAR_BUDGET);
+    }
+
+    private record MessageBlock(String id, int start, int end, int sourceIndex) {}
+
+    private int appendMessage(String workspaceId, ContextReference ref, StringBuilder sys,
+                              List<ContextSourceReport> sources, Set<String> keys, int remaining,
+                              List<MessageBlock> messages) {
+        String key = "message:" + ref.targetRef();
+        String label = "[" + ref.scope() + "] 消息引用: " + ref.displayLabel();
+        if (!keys.add(key)) {
+            sources.add(new ContextSourceReport(label, key, "DEDUPLICATED", 0, "已去重跳过"));
+            return remaining;
+        }
+        var source = ReferenceService.resolveMessage(workspaceId, ref.targetRef(), nodeRepository, messageRepository);
+        if (source == null) {
+            String warning = "\n[引用不可用] 来源消息不存在、已归档或不可访问。\n";
+            int size = warning.length() <= remaining ? warning.length() : 0;
+            sys.append(warning, 0, size);
+            sources.add(new ContextSourceReport(label, key, "UNAVAILABLE", size, "未加载来源消息"));
+            return remaining - size;
+        }
+        ChatMessage message = source.message();
+        String heading = "\n## 消息引用（仅供参考）· " + source.topic().title() + " · " + message.role() + "\n";
+        boolean truncated = message.content().length() > remaining - heading.length() - 1;
+        if (truncated) {
+            heading = heading.stripTrailing() + "（节选）\n";
+        }
+        int end = Math.min(message.content().length(), remaining - heading.length() - 1);
+        if (end > 0 && Character.isHighSurrogate(message.content().charAt(end - 1))) {
+            end--;
+        }
+        if (end <= 0) {
+            sources.add(new ContextSourceReport(label, key, "BUDGET_SKIPPED", 0, "预算不足"));
+            return remaining;
+        }
+        int start = sys.length();
+        sys.append(heading);
+        messages.add(new MessageBlock(message.id(), sys.length(), sys.length() + end, sources.size()));
+        sys.append(message.content(), 0, end).append('\n');
+        int size = sys.length() - start;
+        sources.add(new ContextSourceReport(label, key, truncated ? "TRUNCATED" : "FULL_INLINE", size,
+                truncated ? "按剩余预算截断" : "已载入消息原文"));
+        return remaining - size;
+    }
+
+    private static void deduplicateHistory(StringBuilder sys, List<ContextSourceReport> sources,
+                                           List<MessageBlock> messages, List<ChatMessage> history) {
+        // 近期历史只有在预算结算后才能确定。保留原对话顺序，在引用位置指明对应消息。
+        for (MessageBlock block : messages.reversed()) {
+            for (int i = 0; i < history.size(); i++) {
+                if (!history.get(i).id().equals(block.id())) {
+                    continue;
+                }
+                String pointer = "见下方近期对话第 " + (i + 1) + " 条消息。";
+                sys.replace(block.start(), block.end(), pointer);
+                ContextSourceReport entry = sources.get(block.sourceIndex());
+                int size = entry.charsUsed() - (block.end() - block.start()) + pointer.length();
+                sources.set(block.sourceIndex(), new ContextSourceReport(
+                        entry.label(), entry.sourceKey(), "DEDUPLICATED", size, "原文已包含在近期对话中"));
+                break;
+            }
+        }
     }
 
     private int appendReference(

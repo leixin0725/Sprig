@@ -148,6 +148,12 @@ class AgentToolLoopTest {
             assertEquals(1, observedSuggestions.get().size());
             BranchSuggestion suggestion = observedSuggestions.get().getFirst();
             assertEquals("工程打包方案", suggestion.title());
+            var events = chatService.events(root.id());
+            assertEquals(3, events.size());
+            assertEquals("write_workspace_file", events.getFirst().toolName());
+            assertEquals("propose_branch", events.get(1).toolName());
+            assertEquals(suggestion, events.getLast().suggestion());
+            assertEquals(0, events.getLast().textOffset());
 
             // 用户确认后只建一个子节点
             treeService.createChildNode(ws.id(), root.id(), suggestion.title());
