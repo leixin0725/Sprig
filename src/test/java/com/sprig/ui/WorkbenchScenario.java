@@ -47,15 +47,20 @@ public final class WorkbenchScenario {
             ContentKey file = new ContentKey(ws, true, "files/test.md");
             checkPreview(a, b, file);
             checkSending(a, b);
+            checkInlineActions(data, a);
             checkSplit(a, b, file);
             waitFor(() -> w.lookupAll(".web-view").stream().filter(v -> v.isVisible() && v instanceof WebView web
                     && web.getEngine().getDocument() != null).count() >= 3);
+            var settings = ctx.settingsService().getSettings();
+            ctx.settingsService().updateSettings(new com.sprig.domain.AppSettings(settings.provider(),
+                    settings.baseUrl(), settings.modelId(), settings.apiKey(), AppTheme.DARK));
             fx(() -> { w.themeManager.setTheme(AppTheme.DARK); w.sidebar.toggle(); return null; });
             stop();
             start(data);
             fx(() -> {
                 assertEquals(3, w.bench.layout.groups().size());
                 assertFalse(w.sidebar.shown());
+                assertEquals(AppTheme.DARK, w.themeManager.currentTheme());
                 assertEquals(b, w.bench.layout.active.selected);
                 assertEquals("未发送草稿", input().getText());
                 assertNotNull(w.bench.layout.owner(file));
@@ -71,6 +76,7 @@ public final class WorkbenchScenario {
                 return null;
             });
             assertEquals(2, ctx.chatService().loadMessages(parent).size());
+            assertEquals("REJECTED", ctx.chatService().events(parent).getLast().decision());
             assertNull(FAILURE.get());
             System.out.println("WORKBENCH SCENARIO PASSED");
         } finally {
@@ -114,6 +120,39 @@ public final class WorkbenchScenario {
         });
     }
 
+    private static void checkInlineActions(Path data, ContentKey a) throws Exception {
+        var repo = new com.sprig.persistence.SqliteMessageRepository(
+                new com.sprig.persistence.DatabaseManager(data.resolve("sprig.db")));
+        var assistant = ctx.chatService().loadMessages(a.id()).getLast();
+        String id = assistant.id();
+        int first = repo.startTool(id, assistant.content(), "read_workspace_file");
+        repo.finishTool(first, new com.sprig.domain.ToolCallSummary("read_workspace_file", "{}", "结果", true));
+        int second = repo.startTool(id, assistant.content(), "search_workspace");
+        repo.finishTool(second, new com.sprig.domain.ToolCallSummary("search_workspace", "{}", "失败", false));
+        repo.addSuggestion(id, assistant.content().length(), new com.sprig.domain.BranchSuggestion("probe-suggestion",
+                a.workspace(), a.id(), "历史提议", "", "测试"));
+        fx(() -> { ((ChatView) w.bench.current()).updateTopic(); return null; });
+        waitFor(() -> Boolean.TRUE.equals(script("!!document.querySelector('[data-action=reject]')")));
+        fx(() -> {
+            assertEquals(1, ((Number) script("document.querySelectorAll('details.tools').length")).intValue());
+            assertEquals(true, script("document.querySelector('details.tools').open"));
+            script("document.querySelector('article.user [data-action=quote]').click()");
+            return null;
+        });
+        waitFor(() -> w.bench.current().view().lookup(".chip") != null);
+        fx(() -> {
+            script("document.querySelector('[data-action=reject]').click()");
+            return null;
+        });
+        waitFor(() -> "REJECTED".equals(repo.events(a.id()).getLast().decision()));
+        waitFor(() -> Boolean.TRUE.equals(script("document.querySelector('.proposal')?.textContent.includes('已拒绝')")));
+    }
+
+    private static Object script(String js) {
+        WebView view = (WebView) w.bench.current().view().lookup(".web-view");
+        return view.getEngine().getDocument() == null ? null : view.getEngine().executeScript(js);
+    }
+
     private static void checkSplit(ContentKey a, ContentKey b, ContentKey file) throws Exception {
         fx(() -> {
             w.bench.open(file, true, true);
@@ -139,7 +178,7 @@ public final class WorkbenchScenario {
     private static void start(Path data) throws Exception {
         ctx = SprigContext.createPreview(data);
         fx(() -> {
-            var themes = new ThemeManager(AppTheme.LIGHT);
+            var themes = new ThemeManager(ctx.settingsService().getSettings().theme());
             w = new MainWindow(ctx.workspaceService(), ctx.topicTreeService(), ctx.fileService(),
                     ctx.referenceService(), ctx.chatService(), ctx.settingsService(), themes, ctx.modeLabel(),
                     new WorkbenchState(ctx.workbench()));

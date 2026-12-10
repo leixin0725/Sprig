@@ -35,6 +35,7 @@ public final class MainWindow extends BorderPane {
     private final ComboBox<Workspace> selector = new ComboBox<>();
     private final PauseTransition autosave = new PauseTransition(Duration.millis(450));
     private Map<String, WorkbenchState.Draft> drafts = new HashMap<>();
+    private final Map<ContentKey, Runnable> running = new HashMap<>();
     private Workspace current;
     private boolean loading;
 
@@ -170,6 +171,7 @@ public final class MainWindow extends BorderPane {
         bench.closeWhere(k -> k.file() && k.id().startsWith("nodes/")
                 && !nodes.containsKey(k.id().split("/", 3)[1]));
         bench.refreshTitles();
+        nodes.keySet().stream().filter(chat::isNodeBusy).forEach(id -> track(topic(id)));
         bench.pages().forEach(p -> {
             if (p instanceof ChatView view) view.updateTopic();
         });
@@ -194,6 +196,28 @@ public final class MainWindow extends BorderPane {
         if (key.file()) return new DocumentView(files, workspace(), key.id(), themeManager, renderer,
                 () -> bench.pin(key), filesPanel::refresh);
         return new ChatView(this, key, drafts.computeIfAbsent(key.id(), ignored -> new WorkbenchState.Draft()));
+    }
+
+    // 标签可能在请求结束之前就已关闭，文件树仍需收到本次工作区的完成通知。
+    void track(ContentKey key) {
+        if (running.containsKey(key)) return;
+        Runnable check = () -> {
+            if (!chat.isNodeBusy(key.id())) javafx.application.Platform.runLater(() -> finished(key));
+        };
+        running.put(key, chat.subscribe(key.id(), check));
+        bench.running(key, true);
+        check.run();
+    }
+
+    private void finished(ContentKey key) {
+        if (chat.isNodeBusy(key.id())) return;
+        Runnable detach = running.remove(key);
+        if (detach == null) return;
+        detach.run();
+        bench.running(key, false);
+        if (current != null && workspace().equals(key.workspace())) {
+            refreshFiles();
+        }
     }
 
     void refreshFiles() {
@@ -329,21 +353,21 @@ public final class MainWindow extends BorderPane {
     void stop() {
         save();
         loading = true;
+        running.values().forEach(Runnable::run);
+        running.clear();
         bench.clear();
         tasks.close();
     }
 
     private void openSettingsDialog() {
         SettingsDialog dialog = new SettingsDialog(settingsService.getSettings(), themeManager);
-        dialog.showAndWait().ifPresent(updated -> {
-            try {
-                settingsService.updateSettings(updated);
-                themeManager.setTheme(updated.theme());
-                updateModeBadge(updated);
-            } catch (SprigException ex) {
-                showError("保存设置失败", ex.getMessage());
-            }
-        });
+        dialog.showAndWait().ifPresent(updated -> tasks.run(() -> {
+            settingsService.updateSettings(updated);
+            return updated;
+        }, saved -> {
+            themeManager.setTheme(saved.theme());
+            updateModeBadge(saved);
+        }));
     }
 
     private void updateModeBadge(AppSettings settings) {
@@ -355,12 +379,4 @@ public final class MainWindow extends BorderPane {
                 + " (" + settings.effectiveModelId() + ")");
     }
 
-    private void showError(String title, String message) {
-        Alert alert = new Alert(Alert.AlertType.ERROR);
-        alert.setTitle(title);
-        alert.setHeaderText(null);
-        alert.setContentText(message);
-        themeManager.styleDialog(alert);
-        alert.showAndWait();
-    }
 }

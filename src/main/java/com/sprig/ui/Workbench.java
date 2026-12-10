@@ -32,6 +32,7 @@ final class Workbench extends BorderPane {
     private final Function<ContentKey, String> title;
     private final Consumer<ContentKey> selected;
     private final Runnable changed;
+    private final Set<ContentKey> running = new HashSet<>();
     private ContentKey dragging;
     private boolean rebuilding;
     private static final PseudoClass ACTIVE = PseudoClass.getPseudoClass("active");
@@ -73,6 +74,7 @@ final class Workbench extends BorderPane {
         layout.open(key, permanent || side);
         if (split) layout.move(key, target, 0, Edge.RIGHT);
         rebuild();
+        if (permanent && current() != null) current().focus();
     }
 
     void pin(ContentKey key) {
@@ -128,8 +130,26 @@ final class Workbench extends BorderPane {
         rebuild();
     }
 
+    void running(ContentKey key, boolean busy) {
+        if (busy) running.add(key);
+        else running.remove(key);
+        Tab tab = tabs.get(key);
+        if (tab != null) ((Label) tab.getUserData()).setGraphic(symbol(key));
+    }
+
+    private Node symbol(ContentKey key) {
+        if (!running.contains(key)) return Icons.glyph(key.file() ? "file-text" : "message-square");
+        ProgressIndicator indicator = new ProgressIndicator();
+        indicator.setPrefSize(14, 14);
+        indicator.setMaxSize(14, 14);
+        return indicator;
+    }
+
     void refreshTitles() {
-        tabs.forEach((key, tab) -> ((Label) tab.getUserData()).setText(title.apply(key)));
+        tabs.forEach((key, tab) -> {
+            ((Label) tab.getUserData()).setText(title.apply(key));
+            tab.getTooltip().setText(key.file() ? key.id() : title.apply(key));
+        });
     }
 
     void rebuild() {
@@ -149,7 +169,7 @@ final class Workbench extends BorderPane {
             rebuilding = false;
         }
         activate(layout.active.selected);
-        if (layout.active.selected == null) changed.run();
+        if (layout.active.selected == null) { selected.accept(null); changed.run(); }
     }
 
     private Node render(Pane node) {
@@ -198,7 +218,7 @@ final class Workbench extends BorderPane {
         Tab tab = new Tab();
         tabs.put(key, tab);
         tab.getProperties().put("content", key);
-        Label label = new Label(title.apply(key), Icons.glyph(key.file() ? "file-text" : "message-square"));
+        Label label = new Label(title.apply(key), symbol(key));
         label.setMaxWidth(180);
         tab.setUserData(label);
         HBox header = new HBox(4, label, Icons.button("x", "关闭", () -> close(key)));

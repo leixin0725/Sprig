@@ -29,7 +29,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
     private final AtomicBoolean queued = new AtomicBoolean();
     private List<ChatMessage> messages = List.of();
     private List<ChatEvent> events = List.of();
-    private boolean disposed, refreshing, dirty, wasBusy, forceBottom;
+    private boolean disposed, refreshing, dirty, forceBottom;
     private final Set<String> deciding = new HashSet<>();
 
     ChatView(MainWindow w, ContentKey key, WorkbenchState.Draft draft) {
@@ -124,21 +124,28 @@ final class ChatView extends BorderPane implements Workbench.Page {
         status.setText(error != null ? "保存失败" : content.busy() ? "生成中…" : "");
         status.setTooltip(error == null ? null : new Tooltip(error));
         composer.state(w.nodes.get(key.id()).archived(), content.busy());
-        if (wasBusy && !content.busy()) w.refreshFiles();
-        wasBusy = content.busy();
         if (dirty) { dirty = false; schedule(); }
     }
 
     void send(String text) {
         if (disposed || text.isBlank() || w.chat.isNodeBusy(key.id())) return;
+        composer.prepare(text);
         var refs = List.copyOf(draft.refs);
         composer.pending(true);
         w.bench.pin(key);
         w.tasks.run(() -> w.chat.sendMessage(key.workspace(), key.id(), text, refs), id -> {
+            w.track(key);
             draft.refs.removeAll(refs);
             if (draft.text.equals(text)) draft.text = "";
             w.changed();
-            if (disposed) return;
+            if (disposed) {
+                for (var page : w.bench.pages()) {
+                    if (page instanceof ChatView view && view.key.equals(key) && view.draft == draft) {
+                        view.composer.sent();
+                    }
+                }
+                return;
+            }
             composer.pending(false);
             composer.sent();
             forceBottom = true;
@@ -167,7 +174,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
         if (action.equals("retry") && msg.status().isRetryable() && msg.requestId() != null) {
             if (!w.chat.isNodeBusy(key.id())) {
                 w.bench.pin(key);
-                w.tasks.run(() -> w.chat.retryRequest(key.workspace(), key.id(), msg.requestId()), ignored -> refresh());
+                w.tasks.run(() -> w.chat.retryRequest(key.workspace(), key.id(), msg.requestId()), ignored -> { w.track(key); refresh(); });
             }
             return;
         }

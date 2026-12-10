@@ -106,11 +106,15 @@ final class Composer extends VBox {
         }
     }
 
+    void prepare(String text) {
+        if (!input.getText().equals(text)) input.setText(text);
+    }
+
     void focus() { input.requestFocus(); }
     void dispose() { disposed = true; }
 
     void sent() {
-        input.clear();
+        input.setText(draft.text);
         redraw();
         if (w.bench.layout.active.selected != null && w.bench.layout.active.selected.equals(key)) focus();
     }

@@ -1,6 +1,6 @@
 # Sprig v0.1
 
-Sprig 是面向复杂思考的树状 Agent Chat 工作台，以 Java 21 + JavaFX 桌面应用形态运行。它通过**话题树与父子双栏**、**节点认知文件（`cognition.md`）**、**共享工作区文件与跨节点检索**以及**组合式上下文构建**，降低长期多线讨论中的信息组织与重复表达成本。
+Sprig 是面向复杂思考的树状 Agent Chat 工作台，以 Java 21 + JavaFX 桌面应用形态运行。它通过**话题树与可分屏工作台**、**节点认知文件（`cognition.md`）**、**共享工作区文件与跨节点检索**以及**组合式上下文构建**，降低长期多线讨论中的信息组织与重复表达成本。
 
 ## 系统总览
 
@@ -29,7 +29,7 @@ flowchart TB
 | `persistence` | SQLite 建表与仓储实现、工作区与节点物理目录及 `cognition.md` 初始化 | [src/main/java/com/sprig/persistence](src/main/java/com/sprig/persistence) |
 | `model` | LangChain4j 流式适配、受限多轮工具循环、DeepSeek 配置及离线假模型 | [src/main/java/com/sprig/model](src/main/java/com/sprig/model) |
 | `tools` | 7 个工作区只读/写入/检索/分支建议工具注册与参数边界校验 | [AgentToolRegistry.java](src/main/java/com/sprig/tools/AgentToolRegistry.java) |
-| `ui` | 主窗口、设置弹窗、全窗口深浅主题管理器、话题树、文件浏览编辑面板、可复用对话栏与 Markdown 渲染 | [src/main/java/com/sprig/ui](src/main/java/com/sprig/ui) |
+| `ui` | 主窗口、设置弹窗、全窗口深浅主题管理器、话题树、文件浏览编辑面板、可分屏标签组与 Markdown 渲染 | [src/main/java/com/sprig/ui](src/main/java/com/sprig/ui) |
 | `bootstrap` | 显式构造器装配与双启动入口（正式入口 / 离线预览入口） | [SprigContext.java](src/main/java/com/sprig/bootstrap/SprigContext.java) |
 
 ## 代码结构与依赖约束
@@ -37,7 +37,7 @@ flowchart TB
 ```text
 Sprig/
 ├── pom.xml                                # 单工程 Maven 构建（JDK 21 类路径）
-├── DECISIONS.md                           # 关键架构决策（D01–D05）
+├── DECISIONS.md                           # 关键架构决策（D01–D06）
 ├── AGENTS.md                              # 工程开发约定
 ├── DOCUMENTATION.md                       # 项目文档管理规范
 ├── docs/_working/                         # 基线需求、技术选型与阶段计划
@@ -48,9 +48,11 @@ Sprig/
     │   ├── persistence/                   # SQLite + NIO 仓储实现
     │   ├── model/                         # LangChain4jModelClient & FakeModelClient
     │   ├── tools/                         # AgentToolRegistry
-    │   ├── ui/                            # MainWindow, TopicTreePanel, WorkspaceFilesPanel, ChatView
+    │   ├── ui/                            # MainWindow, Workbench, ChatView, DocumentView
     │   └── bootstrap/                     # SprigContext, SprigLauncher, PreviewLauncher
-    ├── main/resources/styles/             # AAEL 浅色与 Nessum 深色主题 CSS
+    ├── main/resources/styles/             # 工作台及 Markdown 双主题
+    ├── main/resources/icons/              # Lucide 字体、码位与许可证
+    ├── main/resources/reading/            # 受控阅读脚本、highlight.js 及许可证
     └── test/java/com/sprig/               # JUnit 5 单元测试与端到端验收测试
 ```
 
@@ -72,20 +74,37 @@ Sprig/
 - **工作区与话题树**（[WorkspaceService.java](src/main/java/com/sprig/application/WorkspaceService.java)、[TopicTreeService.java](src/main/java/com/sprig/application/TopicTreeService.java)）：创建工作区及根节点，支持手动建子节点、从历史用户消息改写建枝（仅复制分叉点前历史，保留原对话与父认知）、子树归档/恢复（退出 `listActiveNodes` 与常规检索）及级联删除。
 - **对话与请求状态机**（[ChatService.java](src/main/java/com/sprig/application/ChatService.java)）：发送前先落库用户输入与 `PENDING` 占位，按 `(workspaceId, nodeId, requestId)` 绑定后台流式回调，同节点防重入、多节点可并行；支持取消与不重复用户消息的手动重试。
 - **共享文件与中文检索**（[WorkspaceFileService.java](src/main/java/com/sprig/application/WorkspaceFileService.java)、[WorkspaceSearchService.java](src/main/java/com/sprig/application/WorkspaceSearchService.java)）：统一处理 `files/` 与 `nodes/<nodeId>/` 下 UTF-8 `.txt`/`.md` 文件，实施真实路径越界校验、单文件写锁、乐观时间戳冲突检测与 `cognition.md` 删除保护；检索通过 SQLite `instr` 与按需文本扫描匹配中文短词并排除归档节点。
-- **引用与上下文构建**（[ReferenceService.java](src/main/java/com/sprig/application/ReferenceService.java)、[ContextAssemblyService.java](src/main/java/com/sprig/application/ContextAssemblyService.java)）：支持节点固定引用与单次临时引用，按预算（`12000` 字符）与短文件阈值（`2500` 字符）混合加载，执行来源去重并生成 [RequestInspection](src/main/java/com/sprig/domain/RequestInspection.java)。
+- **引用与上下文构建**（[ReferenceService.java](src/main/java/com/sprig/application/ReferenceService.java)、[ContextAssemblyService.java](src/main/java/com/sprig/application/ContextAssemblyService.java)）：支持话题、文件和单条消息的固定或单次临时引用，按预算（`12000` 字符）与短文件阈值（`2500` 字符）混合加载，执行来源去重并生成 [RequestInspection](src/main/java/com/sprig/domain/RequestInspection.java)。
 
 ### `model` 与 `tools`
 - **多提供商模型适配与受限工具循环**（[LangChain4jModelClient.java](src/main/java/com/sprig/model/LangChain4jModelClient.java)）：通过 [SettingsService.java](src/main/java/com/sprig/application/SettingsService.java) 实时读取 SQLite 中保存的模型提供商（支持 DeepSeek、OpenAI、通义千问及自定义 OpenAI 兼容端点）、Base URL、模型名与 API Key（留空时回退环境变量），单轮最多 `6` 次工具迭代、总超时 `90s`。
 - **工具集**（[AgentToolRegistry.java](src/main/java/com/sprig/tools/AgentToolRegistry.java)）：提供 `list_workspace_files`、`read_workspace_file`、`write_workspace_file`、`delete_workspace_file`、`search_workspace`、`read_node_messages` 与 `propose_branch`（结果截断上限 `6000` 字符）。
 
 ### `ui`
-- **工作台与全窗口主题**（[MainWindow.java](src/main/java/com/sprig/ui/MainWindow.java)、[SettingsDialog.java](src/main/java/com/sprig/ui/SettingsDialog.java)、[ThemeManager.java](src/main/java/com/sprig/ui/ThemeManager.java)、[ChatView.java](src/main/java/com/sprig/ui/ChatView.java)）：左侧为话题树与工作区文件垂直分栏，右侧在根节点时显示单栏、在非根节点时并排显示直接父节点与当前节点双栏；顶部设置入口可配置模型提供商、API Key 与 AAEL / Nessum 全窗口深浅主题（覆盖主窗口、全部弹窗与对话内容）。
+
+- [MainWindow](src/main/java/com/sprig/ui/MainWindow.java) 协调工作区、混合侧栏和导航。[WorkbenchLayout](src/main/java/com/sprig/ui/WorkbenchLayout.java) 保存递归分屏、各组标签与焦点。[Workbench](src/main/java/com/sprig/ui/Workbench.java) 使用 JavaFX TabPane、SplitPane 和拖放事件，避免引入包含浮动窗口的完整停靠框架。
+- [ChatView](src/main/java/com/sprig/ui/ChatView.java) 订阅所在话题的请求状态。关闭视图不取消请求。工具记录按消息正文偏移插入，连续调用聚合展示。分支提议可接受或拒绝，处理结果持久化。批量采纳只创建节点。
+- [DocumentView](src/main/java/com/sprig/ui/DocumentView.java) 支持 Markdown 阅读和纯文本编辑。修改进入正式标签，保存冲突保留编辑稿。关闭、切换工作区和退出时检查未保存内容。
+- [WorkbenchState](src/main/java/com/sprig/ui/WorkbenchState.java) 保存窗口尺寸、上次工作区、侧栏、分屏比例、预览与正式标签、焦点、草稿和临时引用。工作区使用独立的 SQLite 布局与草稿记录。无效对象跳过，损坏布局回退，恢复不会重新请求模型。
+
+### 阅读与导航
+
+单击预览，双击或通过菜单转为正式标签。拖动标签可排序、跨组移动或拖至内容区边缘分屏。再次打开对象会定位已有标签。主题和模型通过全局设置切换。
+
+| 操作 | 快捷键 |
+| --- | --- |
+| 切换侧栏、快速打开 | `Ctrl+B`、`Ctrl+P` |
+| 最近标签、关闭当前标签 | `Ctrl+Tab`、`Ctrl+W` |
+| 向右分屏、定位标签组 | `Ctrl+\`、`Ctrl+1` 至 `Ctrl+9` |
+| Composer 发送、当前内容查找 | `Ctrl+Enter`、`Ctrl+F` |
+
+聊天与文档共用 AAEL 浅色、Nessum 深色和六级彩虹标题。CommonMark 扩展支持 GFM 表格、删除线和任务列表，另支持行内高亮、代码块复制和语法高亮。文档图片相对当前文件解析，聊天图片相对工作区根目录解析，访问限制见 [D05](DECISIONS.md#d05--受限局部-webview-排版与原生交互)。数学公式、脚注、Obsidian 注释、Callout 专用样式与双列布局暂未实现。
 
 ## 典型简例：跨节点取材与改写建枝
 
-1. 用户在工作区主节点讨论后，点击树上 `+ 分支` 或采纳 Agent 通过 `propose_branch` 提出的建议，生成子节点（自动创建 `nodes/<nodeId>/cognition.md`）。
-2. 界面自动切换为父子双栏，用户可在左栏继续完善父节点，同时在右栏通过“引用”固定短文件或父节点认知后提问；`ContextAssemblyService` 将去重组装系统提示、有效引用、父子认知与近期历史。
-3. 若想从历史某条用户提问改换思路，点击“改写建枝”并编辑新提问；原节点历史保持不变，新节点仅继承分叉点前的历史并附带分叉意图线索。
+1. 在话题 A 的消息末尾选择“从此处创建分支”。新话题历史为空，默认固定引用所选消息，不自动发送。解除固定后仍保留来源记录。
+2. 将 A 与新话题拖至左右分屏，在 Composer 通过 `@` 添加话题或文件，在消息下引用单条原文。单次引用在发送受理后消耗。
+3. 编辑历史提问会新建分支并提交新提问。重新生成成功回复会在新分支提交对应的原提问。两种操作都保留原始对话，只复制分叉提问之前的历史。可重试的请求仍在原位置重试。
 
 ## 开发与运行
 
@@ -93,6 +112,10 @@ Sprig/
 - **运行全部测试**：
   ```powershell
   .\mvnw.cmd test
+  ```
+- **整窗离线回归**（需图形桌面，使用独立临时目录，两次启动验证现场恢复）：
+  ```powershell
+  .\mvnw.cmd "-Dtest=WorkbenchScenario" test
   ```
 - **启动正式桌面应用**（数据默认持久化于 `%USERPROFILE%\.sprig`）：
   ```powershell
