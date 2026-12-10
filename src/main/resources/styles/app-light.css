@@ -1,4 +1,4 @@
-/* AAEL 浅色全窗口主题 */
+/* 浅色全窗口主题 */
 .root {
     -fx-base: #DCD7CE;
     -fx-background: #E5E2DA;
@@ -12,7 +12,13 @@
     -fx-faint-focus-color: rgba(122, 56, 63, 0.18);
     -fx-selection-bar: #7A383F;
     -fx-selection-bar-non-focused: #C9C3B8;
-    -fx-font-family: "Inter", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+    -fx-font-family: "Microsoft YaHei UI";
+    -sprig-surface: #DCD7CE;
+    -sprig-line: #C7C1B6;
+    -sprig-hover: #DDD7CD;
+    -sprig-selected: #D8D2C8;
+    -sprig-accent: #7A383F;
+    -sprig-danger: #9B4050;
     -fx-background-color: #E5E2DA;
 }
 

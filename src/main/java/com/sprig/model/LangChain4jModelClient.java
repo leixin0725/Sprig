@@ -85,7 +85,7 @@ public final class LangChain4jModelClient implements ModelClient {
     public ModelExecution streamChat(
             ChatTurnRequest turnRequest,
             Consumer<String> onDelta,
-            Consumer<ToolCallSummary> onToolCall,
+            ToolListener onToolCall,
             Consumer<ModelTerminal> onTerminal) {
         StreamingChatModel model;
         try {
@@ -99,9 +99,16 @@ public final class LangChain4jModelClient implements ModelClient {
         AtomicBoolean cancelled = new AtomicBoolean(false);
         AtomicReference<StreamingHandle> activeHandle = new AtomicReference<>();
 
-        Thread loopThread = new Thread(() -> runToolLoop(
-                model, turnRequest, cancelled, activeHandle, onDelta, onToolCall, onTerminal),
-                "sprig-model-loop");
+        Thread loopThread = new Thread(() -> {
+            try {
+                runToolLoop(model, turnRequest, cancelled, activeHandle, onDelta,
+                        onToolCall == null ? ignored -> { } : onToolCall, onTerminal);
+            } catch (RuntimeException failure) {
+                if (!cancelled.get()) {
+                    onTerminal.accept(new ModelTerminal(RequestStatus.FAILED, "", failure.getMessage()));
+                }
+            }
+        }, "sprig-model-loop");
         loopThread.setDaemon(true);
         loopThread.start();
 
@@ -121,7 +128,7 @@ public final class LangChain4jModelClient implements ModelClient {
             AtomicBoolean cancelled,
             AtomicReference<StreamingHandle> activeHandle,
             Consumer<String> onDelta,
-            Consumer<ToolCallSummary> onToolCall,
+            ToolListener onToolCall,
             Consumer<ModelTerminal> onTerminal) {
         long startNanos = System.nanoTime();
         long deadlineMillis = System.currentTimeMillis() + MAX_TURN_DURATION.toMillis();
@@ -156,8 +163,10 @@ public final class LangChain4jModelClient implements ModelClient {
             }
 
             modelCalls++;
+            AtomicBoolean separateRound = new AtomicBoolean(!fullAnswer.isEmpty());
             RoundOutcome outcome = executeSingleModelCall(
-                    model, reqBuilder.build(), remainingMs, cancelled, activeHandle, onDelta);
+                    model, reqBuilder.build(), remainingMs, cancelled, activeHandle,
+                    delta -> onDelta.accept(separateRound.getAndSet(false) ? "\n\n" + delta : delta));
 
             if (cancelled.get()) {
                 return;
@@ -204,6 +213,11 @@ public final class LangChain4jModelClient implements ModelClient {
                     if (cancelled.get()) {
                         return;
                     }
+                    onToolCall.started(req.name(), fullAnswer.toString());
+                    if (cancelled.get()) {
+                        return;
+                    }
+                    int previousSuggestionCount = branchSuggestions.size();
                     var toolResult = turnRequest.toolExecutor().execute(
                             turnRequest.workspaceId(),
                             turnRequest.nodeId(),
@@ -216,8 +230,9 @@ public final class LangChain4jModelClient implements ModelClient {
                             preview(toolResult.resultText(), 160),
                             toolResult.success());
                     executedTools.add(summary);
-                    if (onToolCall != null) {
-                        onToolCall.accept(summary);
+                    onToolCall.accept(summary);
+                    for (int i = previousSuggestionCount; i < branchSuggestions.size(); i++) {
+                        onToolCall.suggested(branchSuggestions.get(i));
                     }
                     sdkMessages.add(ToolExecutionResultMessage.from(req, toolResult.resultText()));
                 }

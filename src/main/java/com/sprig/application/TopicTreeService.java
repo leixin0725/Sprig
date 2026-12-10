@@ -1,6 +1,12 @@
 package com.sprig.application;
 
+import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.ChatMessage;
+import com.sprig.domain.ContextReference;
+import com.sprig.domain.ReferenceScope;
+import com.sprig.domain.ReferenceTargetType;
+import com.sprig.domain.RequestStatus;
+import com.sprig.domain.TopicNode.ForkKind;
 import com.sprig.domain.MessageRole;
 import com.sprig.domain.TopicNode;
 import com.sprig.domain.Workspace;
@@ -9,6 +15,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -50,7 +57,63 @@ public final class TopicTreeService {
             throw new SprigException("已归档节点下不能直接创建新分支");
         }
         String title = normalizeTitle(rawTitle, "新分支");
-        return insertChildNode(ws, parent.id(), title, null, null);
+        return insertChildNode(ws, parent.id(), title, null, null, ForkKind.NONE, null);
+    }
+
+    public TopicNode acceptSuggestion(BranchSuggestion suggestion) {
+        Workspace ws = requireWorkspace(suggestion.workspaceId());
+        TopicNode parent = requireNodeInWorkspace(ws.id(), suggestion.parentNodeId());
+        if (parent.archived() || suggestion.id() == null || suggestion.title().isBlank()) {
+            throw new SprigException("无法采纳此分支提议");
+        }
+        return insertChildNode(ws, parent.id(), suggestion.title(), null, null, ForkKind.NONE, suggestion.id());
+    }
+
+    public TopicNode branchFromMessage(String workspaceId, String nodeId, String messageId, String title) {
+        Workspace ws = requireWorkspace(workspaceId);
+        TopicNode parent = requireNodeInWorkspace(workspaceId, nodeId);
+        ChatMessage source = messageRepository.findMessageById(messageId)
+                .filter(m -> nodeId.equals(m.nodeId()) && m.status() == RequestStatus.COMPLETED)
+                .filter(m -> !m.content().isBlank() && (m.role() == MessageRole.USER || m.role() == MessageRole.ASSISTANT))
+                .orElseThrow(() -> new SprigException("只能从本话题已完成的消息建枝"));
+        if (parent.archived()) {
+            throw new SprigException("已归档节点下不能创建新分支");
+        }
+        return insertChildNode(ws, nodeId, normalizeTitle(title, "消息分支"), source.id(), null, ForkKind.MESSAGE, null);
+    }
+
+    public record Regeneration(TopicNode node, String prompt) {}
+
+    public Optional<ChatMessage> originalPrompt(String nodeId, String assistantMessageId) {
+        ChatMessage reply = messageRepository.findMessageById(assistantMessageId)
+                .filter(m -> nodeId.equals(m.nodeId()) && m.role() == MessageRole.ASSISTANT)
+                .filter(m -> m.status() == RequestStatus.COMPLETED).orElse(null);
+        if (reply == null) {
+            return Optional.empty();
+        }
+        if (reply.requestId() != null) {
+            return messageRepository.findRequestById(reply.requestId())
+                    .filter(r -> r.nodeId().equals(nodeId) && r.assistantMessageId().equals(reply.id()))
+                    .flatMap(r -> messageRepository.findMessageById(r.userMessageId()))
+                    .filter(m -> nodeId.equals(m.nodeId()) && m.role() == MessageRole.USER);
+        }
+        // 复制进历史分支的消息没有请求记录，仅接受紧邻的同批用户提问。
+        List<ChatMessage> history = messageRepository.findByNodeId(nodeId);
+        int index = history.indexOf(reply);
+        if (index <= 0) {
+            return Optional.empty();
+        }
+        ChatMessage previous = history.get(index - 1);
+        return previous.role() == MessageRole.USER && previous.requestId() == null
+                ? Optional.of(previous) : Optional.empty();
+    }
+
+    public Regeneration regenerate(String workspaceId, String nodeId, String assistantMessageId, String title) {
+        ChatMessage prompt = originalPrompt(nodeId, assistantMessageId)
+                .orElseThrow(() -> new SprigException("找不到这条成功回复对应的原始提问"));
+        TopicNode child = forkHistory(workspaceId, nodeId, prompt.id(),
+                normalizeTitle(title, "重新生成"), null, ForkKind.REGENERATE);
+        return new Regeneration(child, prompt.content());
     }
 
     public TopicNode forkFromUserMessage(
@@ -59,6 +122,11 @@ public final class TopicTreeService {
             String sourceUserMessageId,
             String rawTitle,
             String intent) {
+        return forkHistory(workspaceId, sourceNodeId, sourceUserMessageId, rawTitle, intent, ForkKind.EDIT);
+    }
+
+    private TopicNode forkHistory(String workspaceId, String sourceNodeId, String sourceUserMessageId,
+                                  String rawTitle, String intent, ForkKind kind) {
         Workspace ws = requireWorkspace(workspaceId);
         TopicNode sourceNode = requireNodeInWorkspace(workspaceId, sourceNodeId);
         if (sourceNode.archived()) {
@@ -72,7 +140,7 @@ public final class TopicTreeService {
 
         String title = normalizeTitle(rawTitle, "改写分支");
         String cleanIntent = intent == null || intent.isBlank() ? null : intent.trim();
-        TopicNode forked = insertChildNode(ws, sourceNode.id(), title, sourceUserMessageId, cleanIntent);
+        TopicNode forked = insertChildNode(ws, sourceNode.id(), title, sourceUserMessageId, cleanIntent, kind, null);
         // 仅复制被改写用户消息之前的对话历史，旧 Prompt 及后续回答留在原节点
         messageRepository.copyMessagesBefore(sourceNode.id(), forked.id(), sourceUserMessageId);
         return forked;
@@ -137,7 +205,9 @@ public final class TopicTreeService {
             String parentId,
             String title,
             String forkSourceMessageId,
-            String forkIntent) {
+            String forkIntent,
+            ForkKind kind,
+            String suggestionId) {
         String nodeId = "node-" + UUID.randomUUID();
         String dirRelPath = "nodes/" + nodeId;
         Instant now = Instant.now();
@@ -151,12 +221,16 @@ public final class TopicTreeService {
                 forkIntent,
                 false,
                 now,
-                now);
+                now,
+                kind);
+        ContextReference source = kind == ForkKind.MESSAGE
+                ? new ContextReference("ref-" + UUID.randomUUID(), nodeId, ReferenceTargetType.MESSAGE,
+                        forkSourceMessageId, "分支来源消息", ReferenceScope.PINNED, now)
+                : null;
         try {
             workspaceStorage.ensureWorkspaceDirectories(ws.rootRelativePath());
             workspaceStorage.ensureNodeResources(ws.rootRelativePath(), dirRelPath, title);
-            nodeRepository.insert(node);
-            workspaceRepository.touchUpdatedAt(ws.id());
+            nodeRepository.insert(node, source, suggestionId);
             return node;
         } catch (RuntimeException ex) {
             workspaceStorage.deleteNodeDirectoryQuietly(ws.rootRelativePath(), dirRelPath);

@@ -40,7 +40,7 @@ public final class SettingsService {
                 effectiveUrl,
                 next.effectiveModelId(),
                 next.apiKey(),
-                next.theme()
+                next.theme(), next.zoomPercent()
         );
         repository.save(normalized);
         currentSettings.set(normalized);

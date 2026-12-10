@@ -16,9 +16,22 @@ public record TopicNode(
         String forkIntent,
         boolean archived,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        ForkKind forkKind
 ) {
+    public enum ForkKind { NONE, MESSAGE, EDIT, REGENERATE }
+
+    public TopicNode(String id, String workspaceId, String parentId, String title, String dirRelativePath,
+                     String forkSourceMessageId, String forkIntent, boolean archived, Instant createdAt, Instant updatedAt) {
+        this(id, workspaceId, parentId, title, dirRelativePath, forkSourceMessageId, forkIntent, archived,
+                createdAt, updatedAt, null);
+    }
+
     public TopicNode {
+        // 旧版只有历史改写会写入来源消息，迁移时无需改动原有记录。
+        if (forkKind == null) {
+            forkKind = forkSourceMessageId == null ? ForkKind.NONE : ForkKind.EDIT;
+        }
         Objects.requireNonNull(id, "id must not be null");
         Objects.requireNonNull(workspaceId, "workspaceId must not be null");
         Objects.requireNonNull(title, "title must not be null");

@@ -10,10 +10,18 @@ public record AppSettings(
         String baseUrl,
         String modelId,
         String apiKey,
-        AppTheme theme
+        AppTheme theme,
+        int zoomPercent
 ) {
 
+    public static final int DEFAULT_ZOOM = 100;
+
+    public AppSettings(ModelProviderPreset provider, String baseUrl, String modelId, String apiKey, AppTheme theme) {
+        this(provider, baseUrl, modelId, apiKey, theme, DEFAULT_ZOOM);
+    }
+
     public AppSettings {
+        if (zoomPercent < 80 || zoomPercent > 150) zoomPercent = DEFAULT_ZOOM;
         provider = provider == null ? ModelProviderPreset.DEEPSEEK : provider;
         baseUrl = baseUrl == null ? "" : baseUrl.trim();
         modelId = modelId == null ? "" : modelId.trim();
@@ -69,6 +77,6 @@ public record AppSettings(
     }
 
     public AppSettings withTheme(AppTheme nextTheme) {
-        return new AppSettings(provider, baseUrl, modelId, apiKey, Objects.requireNonNull(nextTheme));
+        return new AppSettings(provider, baseUrl, modelId, apiKey, Objects.requireNonNull(nextTheme), zoomPercent);
     }
 }

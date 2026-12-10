@@ -28,12 +28,19 @@ public final class SqliteReferenceRepository implements ReferenceRepository {
 
     @Override
     public void insert(ContextReference reference) {
+        try (Connection conn = databaseManager.openConnection()) {
+            insert(conn, reference);
+        } catch (SQLException ex) {
+            throw new SprigException("保存节点引用失败", ex);
+        }
+    }
+
+    static void insert(Connection conn, ContextReference reference) throws SQLException {
         String sql = """
                 INSERT INTO node_references(id, node_id, target_type, target_ref, display_label, created_at)
                 VALUES(?, ?, ?, ?, ?, ?)
                 """;
-        try (Connection conn = databaseManager.openConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, reference.id());
             stmt.setString(2, reference.nodeId());
             stmt.setString(3, reference.targetType().name());
@@ -41,8 +48,6 @@ public final class SqliteReferenceRepository implements ReferenceRepository {
             stmt.setString(5, reference.displayLabel());
             stmt.setString(6, reference.createdAt().toString());
             stmt.executeUpdate();
-        } catch (SQLException ex) {
-            throw new SprigException("保存节点引用失败", ex);
         }
     }
 

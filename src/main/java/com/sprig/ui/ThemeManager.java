@@ -17,6 +17,7 @@ import java.util.function.Consumer;
  */
 public final class ThemeManager {
 
+    private static final String WORKBENCH_CSS = stylesheetPath("/styles/workbench.css");
     private static final String LIGHT_CSS = stylesheetPath("/styles/app-light.css");
     private static final String DARK_CSS = stylesheetPath("/styles/app-dark.css");
 
@@ -50,6 +51,10 @@ public final class ThemeManager {
         listener.accept(currentMarkdownTheme());
     }
 
+    public void removeMarkdownThemeListener(Consumer<MarkdownRenderService.Theme> listener) {
+        markdownThemeListeners.remove(listener);
+    }
+
     public void setTheme(AppTheme theme) {
         AppTheme target = theme == null ? AppTheme.LIGHT : theme;
         this.currentTheme = target;
@@ -70,9 +75,11 @@ public final class ThemeManager {
     }
 
     private static void applyStylesheet(List<String> stylesheets, AppTheme theme) {
+        stylesheets.remove(WORKBENCH_CSS);
         stylesheets.remove(LIGHT_CSS);
         stylesheets.remove(DARK_CSS);
         stylesheets.add(theme == AppTheme.DARK ? DARK_CSS : LIGHT_CSS);
+        stylesheets.add(WORKBENCH_CSS);
     }
 
     private static MarkdownRenderService.Theme toMarkdownTheme(AppTheme theme) {

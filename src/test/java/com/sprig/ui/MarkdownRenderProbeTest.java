@@ -38,4 +38,61 @@ class MarkdownRenderProbeTest {
         assertTrue(darkDoc.contains("#262626"));
         assertTrue(darkDoc.contains("#FFE6B7"));
     }
+
+    @Test
+    void supportsInlineFormattingAndKeepsCodeLiteral() {
+        String html = service.renderToBodyHtml("""
+                ~~删除~~ ==高亮== <a onclick="alert(1)">危险</a>
+                第二行
+
+                - [x] 已完成
+                - [ ] 待办
+
+                ~~~javascript
+                const str = "==原文==";
+                ~~~
+                """);
+        assertTrue(html.contains("<del>删除</del>"));
+        assertTrue(html.contains("<mark>高亮</mark>"));
+        assertTrue(html.contains("==原文=="));
+        assertTrue(html.contains("language-javascript"));
+        assertTrue(html.contains("<br>"));
+        assertTrue(html.contains("type=\"checkbox\""));
+        assertTrue(html.contains("checked"));
+        assertFalse(html.contains("<a onclick"));
+    }
+
+    @Test
+    void doesNotExposeContentUrlsToWebKit() {
+        String html = service.renderToBodyHtml("""
+                ![本地](files/a.png)
+                ![外链](https://example.com/a.png)
+                ![伪造](data:image/png;base64,AAAA)
+                [跳转](file:///C:/windows/win.ini)
+
+                <button data-action="accept" data-id="1">恶意操作</button>
+                """);
+        assertTrue(html.contains("data-image=\"files/a.png\""));
+        assertFalse(html.contains(" src="));
+        assertFalse(html.contains(" href="));
+        assertFalse(html.contains("example.com"));
+        assertFalse(html.contains("data:image"));
+        assertFalse(html.contains("<button"));
+    }
+
+    @Test
+    void usesOnlyPackagedScriptsAndReferenceHeadingColors() {
+        String page = service.readingDocument(MarkdownRenderService.Theme.DARK);
+        String csp = page.substring(page.indexOf("default-src"), page.indexOf("<style>"));
+        assertTrue(csp.contains("default-src 'none'"));
+        assertTrue(csp.contains("script-src 'sha256-"));
+        assertFalse(csp.contains("'unsafe-eval'"));
+        assertFalse(csp.contains("script-src 'unsafe-inline'"));
+        for (String color : "#D04255 #D5763F #E5B567 #A8C373 #6C99BB #9E86C8".split(" ")) {
+            assertTrue(MarkdownRenderService.palette(MarkdownRenderService.Theme.DARK).contains(color));
+        }
+        for (String color : "#9B4050 #A24A32 #845B00 #506D35 #3D6683 #77558E".split(" ")) {
+            assertTrue(MarkdownRenderService.palette(MarkdownRenderService.Theme.LIGHT).contains(color));
+        }
+    }
 }

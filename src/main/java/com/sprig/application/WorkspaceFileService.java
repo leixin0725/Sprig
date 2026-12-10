@@ -4,17 +4,23 @@ import com.sprig.domain.TopicNode;
 import com.sprig.domain.Workspace;
 import com.sprig.persistence.NioWorkspaceStorage;
 
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -26,6 +32,10 @@ import java.util.stream.Stream;
 public final class WorkspaceFileService {
 
     private static final Set<String> SUPPORTED_EXTENSIONS = Set.of(".txt", ".md");
+
+    // 内嵌位图会同时占用 Java 与 WebKit 内存，限制压缩体积和解码后的像素数量。
+    private static final int MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+    private static final long MAX_IMAGE_PIXELS = 32_000_000L;
 
     public record WorkspaceFileEntry(
             String relativePath,
@@ -93,6 +103,79 @@ public final class WorkspaceFileService {
             return entries;
         } catch (IOException ex) {
             throw new SprigException("列举工作区文件失败: " + ex.getMessage(), ex);
+        }
+    }
+
+    /** 阅读区只接收经校验的位图数据，绝不获得工作区文件 URL。 */
+    public Optional<String> readMarkdownImage(String workspaceId, String document, String destination) {
+        if (destination == null || destination.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            String path = URLDecoder.decode(destination.replace("+", "%2B"), StandardCharsets.UTF_8)
+                    .replace('\\', '/');
+            if (path.startsWith("/") || path.contains(":")) {
+                return Optional.empty();
+            }
+            Path root = requireWorkspaceRoot(workspaceId);
+            Path relative = document == null ? Path.of(path) : Path.of(document).resolveSibling(path);
+            Path file = resolveInside(root, relative.toString()).toRealPath();
+            if (!file.startsWith(root) || !Files.isRegularFile(file)
+                    || !isImageDirectory(workspaceId, root.relativize(file))) {
+                return Optional.empty();
+            }
+            return encodeBitmap(file);
+        } catch (IOException | IllegalArgumentException | SprigException ex) {
+            // Markdown 中失效或越界的目标按缺图显示，不影响其余正文阅读。
+            return Optional.empty();
+        }
+    }
+
+    private boolean isImageDirectory(String workspaceId, Path relative) {
+        if (relative.startsWith("files")) {
+            return true;
+        }
+        if (!relative.startsWith("nodes") || relative.getNameCount() < 3) {
+            return false;
+        }
+        return nodeRepository.findActiveByWorkspaceId(workspaceId).stream()
+                .anyMatch(node -> relative.startsWith(Path.of(node.dirRelativePath())));
+    }
+
+    private static Optional<String> encodeBitmap(Path file) throws IOException {
+        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+        String format = switch (name.substring(name.lastIndexOf('.') + 1)) {
+            case "jpg", "jpeg" -> "jpeg";
+            case "gif" -> "gif";
+            case "png" -> "png";
+            default -> "";
+        };
+        if (!name.contains(".") || format.isEmpty() || Files.size(file) > MAX_IMAGE_BYTES) {
+            return Optional.empty();
+        }
+        byte[] bytes;
+        try (var in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            bytes = in.readNBytes(MAX_IMAGE_BYTES + 1);
+        }
+        if (bytes.length > MAX_IMAGE_BYTES) {
+            return Optional.empty();
+        }
+        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) {
+                return Optional.empty();
+            }
+            var reader = readers.next();
+            try {
+                reader.setInput(input);
+                if (!format.equalsIgnoreCase(reader.getFormatName())
+                        || (long) reader.getWidth(0) * reader.getHeight(0) > MAX_IMAGE_PIXELS) {
+                    return Optional.empty();
+                }
+                return Optional.of("data:image/" + format + ";base64," + Base64.getEncoder().encodeToString(bytes));
+            } finally {
+                reader.dispose();
+            }
         }
     }
 

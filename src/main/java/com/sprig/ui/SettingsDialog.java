@@ -21,6 +21,7 @@ import javafx.scene.layout.StackPane;
 import javafx.util.StringConverter;
 
 import java.util.Objects;
+import java.util.function.IntConsumer;
 
 /**
  * 应用设置弹窗：配置模型提供商、Base URL、模型名称、API Key 与全窗口主题。
@@ -35,9 +36,10 @@ public final class SettingsDialog extends Dialog<AppSettings> {
     private final CheckBox chkShowApiKey = new CheckBox("显示");
     private final Label lblKeyHint = new Label();
     private final ComboBox<AppTheme> cmbTheme = new ComboBox<>();
+    private final ComboBox<Integer> cmbZoom = new ComboBox<>();
     private final ThemeManager themeManager;
 
-    public SettingsDialog(AppSettings current, ThemeManager themeManager) {
+    public SettingsDialog(AppSettings current, ThemeManager themeManager, IntConsumer previewZoom) {
         Objects.requireNonNull(current, "current settings must not be null");
         this.themeManager = Objects.requireNonNull(themeManager, "themeManager must not be null");
 
@@ -48,6 +50,15 @@ public final class SettingsDialog extends Dialog<AppSettings> {
 
         initControls(current);
         bindEvents();
+        cmbZoom.valueProperty().addListener((obs, previous, value) -> {
+            if (value != null) previewZoom.accept(value);
+        });
+        setOnHidden(event -> {
+            if (getResult() == null) {
+                this.themeManager.setTheme(current.theme());
+                previewZoom.accept(current.zoomPercent());
+            }
+        });
 
         Button okButton = (Button) getDialogPane().lookupButton(ButtonType.OK);
         okButton.setText("保存");
@@ -120,6 +131,14 @@ public final class SettingsDialog extends Dialog<AppSettings> {
         cmbTheme.setMaxWidth(Double.MAX_VALUE);
         cmbTheme.setValue(current.theme());
 
+        cmbZoom.getItems().setAll(80, 90, 100, 110, 125, 150);
+        cmbZoom.setConverter(new StringConverter<>() {
+            @Override public String toString(Integer value) { return value == null ? "" : value + "%"; }
+            @Override public Integer fromString(String value) { return null; }
+        });
+        cmbZoom.setValue(current.zoomPercent());
+        cmbZoom.setMaxWidth(Double.MAX_VALUE);
+
         GridPane grid = new GridPane();
         grid.setHgap(12);
         grid.setVgap(10);
@@ -137,6 +156,8 @@ public final class SettingsDialog extends Dialog<AppSettings> {
         grid.add(lblKeyHint, 1, 4);
         grid.add(new Label("界面主题:"), 0, 5);
         grid.add(cmbTheme, 1, 5);
+        grid.add(new Label("全局缩放"), 0, 6);
+        grid.add(cmbZoom, 1, 6);
 
         GridPane.setHgrow(cmbProvider, Priority.ALWAYS);
         GridPane.setHgrow(txtBaseUrl, Priority.ALWAYS);
@@ -148,6 +169,12 @@ public final class SettingsDialog extends Dialog<AppSettings> {
     }
 
     private void bindEvents() {
+        cmbTheme.valueProperty().addListener((obs, previous, theme) -> {
+            if (theme == null) return;
+            themeManager.setTheme(theme);
+            themeManager.styleDialog(this);
+        });
+
         cmbProvider.valueProperty().addListener((obs, oldPreset, newPreset) -> {
             if (newPreset == null) {
                 return;
@@ -214,7 +241,7 @@ public final class SettingsDialog extends Dialog<AppSettings> {
                 txtBaseUrl.getText(),
                 txtModelId.getText(),
                 txtApiKeyHidden.getText(),
-                cmbTheme.getValue()
+                cmbTheme.getValue(), cmbZoom.getValue()
         );
     }
 }

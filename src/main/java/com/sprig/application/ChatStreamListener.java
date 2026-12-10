@@ -11,7 +11,25 @@ import java.util.List;
  */
 public interface ChatStreamListener {
 
+    ChatStreamListener NONE = new ChatStreamListener() {
+        @Override
+        public void onDelta(String workspaceId, String nodeId, String requestId, String delta) { }
+
+        @Override
+        public void onTerminal(String workspaceId, String nodeId, String requestId, RequestStatus status,
+                               String finalText, String errorMessage) { }
+
+        @Override
+        public void onPersistenceFailure(String workspaceId, String nodeId, String requestId, Throwable error) { }
+    };
+
     void onDelta(String workspaceId, String nodeId, String requestId, String delta);
+
+    default void onToolStarted(String workspaceId, String nodeId, String requestId, String toolName) {
+    }
+
+    default void onSuggestion(String workspaceId, String nodeId, String requestId, BranchSuggestion suggestion) {
+    }
 
     default void onToolCall(String workspaceId, String nodeId, String requestId, ToolCallSummary summary) {
     }

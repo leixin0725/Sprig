@@ -4,8 +4,8 @@ package com.sprig.domain;
  * 界面主题模式。
  */
 public enum AppTheme {
-    LIGHT("浅色 (AAEL)"),
-    DARK("深色 (Nessum)");
+    LIGHT("浅色"),
+    DARK("深色");
 
     private final String displayName;
 

@@ -2,6 +2,7 @@ package com.sprig.persistence;
 
 import com.sprig.application.NodeRepository;
 import com.sprig.application.SprigException;
+import com.sprig.domain.ContextReference;
 import com.sprig.domain.TopicNode;
 
 import java.sql.Connection;
@@ -21,7 +22,7 @@ public final class SqliteNodeRepository implements NodeRepository {
 
     private static final String SELECT_COLS = """
             SELECT id, workspace_id, parent_id, title, dir_rel_path,
-                   fork_source_message_id, fork_intent, archived, created_at, updated_at
+                   fork_source_message_id, fork_intent, archived, created_at, updated_at, fork_kind
             FROM nodes
             """;
 
@@ -32,15 +33,57 @@ public final class SqliteNodeRepository implements NodeRepository {
     }
 
     @Override
-    public void insert(TopicNode node) {
+    public void insert(TopicNode node, ContextReference initialReference, String suggestionId) {
+        try (Connection conn = databaseManager.openConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                insertNode(conn, node);
+                if (initialReference != null) {
+                    SqliteReferenceRepository.insert(conn, initialReference);
+                }
+                if (suggestionId != null) {
+                    acceptSuggestion(conn, node, suggestionId);
+                }
+                try (PreparedStatement touch = conn.prepareStatement("UPDATE workspaces SET updated_at = ? WHERE id = ?")) {
+                    touch.setString(1, node.createdAt().toString());
+                    touch.setString(2, node.workspaceId());
+                    touch.executeUpdate();
+                }
+                conn.commit();
+            } catch (SQLException | RuntimeException ex) {
+                conn.rollback();
+                throw ex;
+            }
+        } catch (SQLException ex) {
+            throw new SprigException("创建话题节点失败: " + node.id(), ex);
+        }
+    }
+
+    private static void acceptSuggestion(Connection conn, TopicNode node, String suggestionId) throws SQLException {
+        String sql = """
+                UPDATE chat_events SET decision = 'ACCEPTED', created_node_id = ?
+                WHERE suggestion_id = ? AND decision = 'PENDING' AND title = ?
+                  AND message_id IN (SELECT id FROM chat_messages WHERE node_id = ?)
+                """;
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, node.id());
+            stmt.setString(2, suggestionId);
+            stmt.setString(3, node.title());
+            stmt.setString(4, node.parentId());
+            if (stmt.executeUpdate() != 1) {
+                throw new SprigException("提议不存在或已处理");
+            }
+        }
+    }
+
+    private static void insertNode(Connection conn, TopicNode node) throws SQLException {
         Objects.requireNonNull(node, "node must not be null");
         String sql = """
                 INSERT INTO nodes(id, workspace_id, parent_id, title, dir_rel_path,
-                                  fork_source_message_id, fork_intent, archived, created_at, updated_at)
-                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                  fork_source_message_id, fork_intent, archived, created_at, updated_at, fork_kind)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
-        try (Connection conn = databaseManager.openConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, node.id());
             stmt.setString(2, node.workspaceId());
             stmt.setString(3, node.parentId());
@@ -51,9 +94,8 @@ public final class SqliteNodeRepository implements NodeRepository {
             stmt.setInt(8, node.archived() ? 1 : 0);
             stmt.setString(9, node.createdAt().toString());
             stmt.setString(10, node.updatedAt().toString());
+            stmt.setString(11, node.forkKind().name());
             stmt.executeUpdate();
-        } catch (SQLException ex) {
-            throw new SprigException("创建话题节点失败: " + node.id(), ex);
         }
     }
 
@@ -198,7 +240,8 @@ public final class SqliteNodeRepository implements NodeRepository {
                 rs.getString("fork_intent"),
                 rs.getInt("archived") != 0,
                 Instant.parse(rs.getString("created_at")),
-                Instant.parse(rs.getString("updated_at"))
+                Instant.parse(rs.getString("updated_at")),
+                rs.getString("fork_kind") == null ? null : TopicNode.ForkKind.valueOf(rs.getString("fork_kind"))
         );
     }
 }

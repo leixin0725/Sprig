@@ -7,14 +7,14 @@
 - **依据**：降低桌面端打包、调试与课程交付复杂度，核心业务逻辑完全由 Java 掌握。
 
 ## D02 · 双轨持久化：SQLite 管理状态 + 真实文件系统存放资源
-- **决策**：工作区、话题树关系、对话消息、请求状态与固定引用由 SQLite 承担（[DatabaseManager.java](src/main/java/com/sprig/persistence/DatabaseManager.java)）；节点认知（`cognition.md`）与普通 `.txt`/`.md` 资料直接落盘于真实目录（[NioWorkspaceStorage.java](src/main/java/com/sprig/persistence/NioWorkspaceStorage.java)），不维护文件内容数据库副本。
+- **决策**：工作区、话题树关系、对话消息、请求状态、固定引用、工具事件、提议决议与工作现场由 SQLite 承担（[DatabaseManager.java](src/main/java/com/sprig/persistence/DatabaseManager.java)）；节点认知（`cognition.md`）与普通 `.txt`/`.md` 资料直接落盘于真实目录（[NioWorkspaceStorage.java](src/main/java/com/sprig/persistence/NioWorkspaceStorage.java)），不维护文件内容数据库副本。
 - **工程约束**：
   - 每条连接强制开启 `PRAGMA foreign_keys = ON` 与 `busy_timeout = 5000`，主库开启 `WAL`。
   - 所有 `TEXT PRIMARY KEY` 显式声明 `NOT NULL`（规避 SQLite 默认允许文本主键为 `NULL` 的特性）。
   - 网络调用不得占用数据库写事务；重启时自动将遗留 `PENDING`/`STREAMING` 请求收敛为 `INTERRUPTED`。
 
 ## D03 · 组合优于继承的树状上下文模型
-- **决策**：话题树用于组织导航与父子双栏展示，不强制递归继承祖先历史，也不在建枝时复制父节点认知或固定引用（[TopicTreeService.java](src/main/java/com/sprig/application/TopicTreeService.java)、[ContextAssemblyService.java](src/main/java/com/sprig/application/ContextAssemblyService.java)）。
+- **决策**：话题树只表达信息关系，工作台独立维护标签和分屏，不强制递归继承祖先历史，也不在建枝时复制父节点认知或固定引用。普通消息建枝只为所选消息建立可解除的固定引用（[TopicTreeService.java](src/main/java/com/sprig/application/TopicTreeService.java)、[ContextAssemblyService.java](src/main/java/com/sprig/application/ContextAssemblyService.java)）。
 - **边界**：初始上下文由 Java 确定性组装（系统规范 + 分叉线索 + 显式引用 + 本节点与直接父节点认知 + 近期本节点对话），其余工作区资料由 Agent 按需检索获取；`cognition.md` 采用自由格式 Markdown 且不可单独删除。
 
 ## D04 · 低层模型协议与受限自控工具循环
@@ -24,8 +24,9 @@
   - 单次请求限制最多 `6` 轮工具调用、总超时 `90s`、单工具结果截断 `6000` 字符；`propose_branch` 仅输出结构化建议，须用户确认后才建枝；取消或重试不自动重放既有文件副作用。
 
 ## D05 · 受限局部 WebView 排版与原生交互
-- **决策**：树导航、双栏输入、引用与文件编辑使用 JavaFX 原生控件；对话排版复用 `commonmark-java`（GFM 表格）+ 局部 `WebView`（[MarkdownRenderService.java](src/main/java/com/sprig/ui/MarkdownRenderService.java)），内置 AAEL 浅色与 Nessum 深色 CSS。
-- **安全约束**：开启 `escapeHtml(true)` 与 `sanitizeUrls(true)`，禁用 WebView JavaScript、限制外部导航与远程资源加载。
+- **决策**：导航、标签、分屏、Composer 和文件编辑使用 JavaFX 原生控件。聊天与 Markdown 文档共用 [MarkdownRenderService](src/main/java/com/sprig/ui/MarkdownRenderService.java) 和 [ReadingView](src/main/java/com/sprig/ui/ReadingView.java)。每个阅读区使用一个局部 WebView，消息交互由 Java 校验并派发。
+- **脚本边界**：为支持局部更新、原位编辑、代码高亮、查找和滚动，阅读页通过 CSP 的 SHA-256 白名单只允许运行随包提供的固定脚本。保留 HTML 转义和 URL 清洗，禁止内容脚本、远程加载、外部导航及通用 Java 桥。
+- **图片边界**：Java 校验工作区内相对路径、真实文件位置和位图内容后才内嵌 PNG、JPEG 或 GIF。图片读取仅供阅读区使用，不扩大文本文件工具权限。
 
 ## D06 · 统一使用 Lucide 图标
 - **决策**：本项目内的图标统一采用 Lucide。

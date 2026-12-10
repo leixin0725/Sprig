@@ -15,6 +15,7 @@ public final class SprigApp extends Application {
 
     private static volatile SprigContext configuredContext;
     private static volatile boolean smokeExit;
+    private MainWindow root;
 
     public static void configure(SprigContext context, boolean exitAfterStart) {
         configuredContext = Objects.requireNonNull(context, "context must not be null");
@@ -28,7 +29,8 @@ public final class SprigApp extends Application {
             throw new IllegalStateException("SprigContext must be configured before launching SprigApp");
         }
         ThemeManager themeManager = new ThemeManager(ctx.settingsService().getSettings().theme());
-        MainWindow root = new MainWindow(
+        WorkbenchState state = new WorkbenchState(ctx.workbench());
+        root = new MainWindow(
                 ctx.workspaceService(),
                 ctx.topicTreeService(),
                 ctx.fileService(),
@@ -36,22 +38,34 @@ public final class SprigApp extends Application {
                 ctx.chatService(),
                 ctx.settingsService(),
                 themeManager,
-                ctx.modeLabel());
-        Scene scene = new Scene(root, 1240, 760);
+                ctx.modeLabel(), state);
+        stage.initStyle(javafx.stage.StageStyle.UNDECORATED);
+        Scene scene = new Scene(root.scaledView());
+        root.installWindowBar(stage, scene);
+        var bounds = javafx.stage.Screen.getPrimary().getVisualBounds();
+        stage.setWidth(Math.min(bounds.getWidth(), state.width()));
+        stage.setHeight(Math.min(bounds.getHeight(), state.height()));
         themeManager.attachScene(scene);
         stage.setTitle("Sprig v0.1");
         stage.setMinWidth(780);
         stage.setMinHeight(520);
         stage.setScene(scene);
+        stage.setOnCloseRequest(e -> {
+            if (!root.bench.canLeave()) e.consume();
+        });
         stage.show();
 
         if (smokeExit) {
-            Platform.runLater(stage::close);
+            // 预览也要等工作区异步加载完毕，才能发现初始化错误。
+            root.disabledProperty().addListener((o, old, disabled) -> {
+                if (!disabled) Platform.runLater(stage::close);
+            });
         }
     }
 
     @Override
     public void stop() {
+        if (root != null) root.stop();
         if (configuredContext != null) {
             configuredContext.close();
         }

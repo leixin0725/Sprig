@@ -5,5 +5,6 @@ package com.sprig.domain;
  */
 public enum ReferenceTargetType {
     FILE,
-    NODE
+    NODE,
+    MESSAGE
 }

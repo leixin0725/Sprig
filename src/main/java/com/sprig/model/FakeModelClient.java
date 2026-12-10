@@ -4,7 +4,6 @@ import com.sprig.application.ModelClient;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.MessageRole;
 import com.sprig.domain.RequestStatus;
-import com.sprig.domain.ToolCallSummary;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -29,7 +28,7 @@ public final class FakeModelClient implements ModelClient {
     public ModelExecution streamChat(
             ChatTurnRequest turnRequest,
             Consumer<String> onDelta,
-            Consumer<ToolCallSummary> onToolCall,
+            ToolListener onToolCall,
             Consumer<ModelTerminal> onTerminal) {
         AtomicBoolean cancelled = new AtomicBoolean(false);
         List<ChatMessage> history = turnRequest.history();
