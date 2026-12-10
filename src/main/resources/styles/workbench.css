@@ -67,3 +67,14 @@
 .context-menu, .dialog-pane { -fx-background-radius: 7; -fx-border-radius: 7; }
 .top-bar .combo-box > .list-cell { -fx-background-color: transparent; -fx-text-fill: -fx-text-background-color; }
 .top-bar .combo-box { -fx-background-color: -sprig-hover; -fx-border-color: transparent; }
+
+.window-controls .button.icon {
+    -fx-min-width: 35px;
+    -fx-min-height: 27px;
+}
+.window-controls .window-close:hover {
+    -fx-background-color: -sprig-danger;
+}
+.window-controls .window-close:hover .glyph {
+    -fx-text-fill: white;
+}

@@ -30,6 +30,7 @@ public final class MainWindow extends BorderPane {
     private final WorkspaceService workspaces;
     private final WorkbenchState state;
     private final String modeLabel;
+    private final Region titleDragArea = new Region();
     private final Label lblModeBadge = new Label();
     private final TopicTreePanel tree = new TopicTreePanel(this::navigate);
     private final ComboBox<Workspace> selector = new ComboBox<>();
@@ -39,6 +40,7 @@ public final class MainWindow extends BorderPane {
     private Workspace current;
     private boolean loading;
     private boolean savingSettings;
+    private final ScaledWorkbench scaledView = new ScaledWorkbench(this);
 
     MainWindow(WorkspaceService workspaces, TopicTreeService topics, WorkspaceFileService files,
                ReferenceService references, ChatService chat, SettingsService settingsService,
@@ -59,6 +61,7 @@ public final class MainWindow extends BorderPane {
         filesPanel.setCanDelete(path -> bench.pages().stream()
                 .filter(p -> p instanceof DocumentView d && d.path().equals(path)).allMatch(Workbench.Page::canClose));
         sidebar = new Sidebar(tree, filesPanel, bench);
+        scaledView.setZoom(settingsService.getSettings().zoomPercent());
         initLayout();
         bindEvents();
         start();
@@ -70,10 +73,9 @@ public final class MainWindow extends BorderPane {
             public Workspace fromString(String s) { return null; }
         });
         selector.setPrefWidth(200);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox.setHgrow(titleDragArea, Priority.ALWAYS);
         HBox header = new HBox(6, Icons.glyph("layers"), selector,
-                Icons.button("plus", "新建工作区", this::newWorkspace), spacer,
+                Icons.button("plus", "新建工作区", this::newWorkspace), titleDragArea,
                 Icons.button("search", "快速打开 (Ctrl+P)", () -> WorkspaceKeys.quickOpen(this)),
                 Icons.button("settings", "模型及主题设置", this::openSettingsDialog));
         header.setAlignment(Pos.CENTER_LEFT);
@@ -360,9 +362,15 @@ public final class MainWindow extends BorderPane {
         tasks.close();
     }
 
+    Region scaledView() { return scaledView; }
+
+    void installWindowBar(javafx.stage.Stage stage, javafx.scene.Scene scene) {
+        new WindowBar(stage, scene, (HBox) getTop(), titleDragArea);
+    }
+
     private void openSettingsDialog() {
         if (savingSettings) return;
-        SettingsDialog dialog = new SettingsDialog(settingsService.getSettings(), themeManager);
+        SettingsDialog dialog = new SettingsDialog(settingsService.getSettings(), themeManager, scaledView::setZoom);
         dialog.showAndWait().ifPresent(updated -> {
             savingSettings = true;
             tasks.run(() -> {
@@ -374,7 +382,9 @@ public final class MainWindow extends BorderPane {
                 updateModeBadge(saved);
             }, error -> {
                 savingSettings = false;
-                themeManager.setTheme(settingsService.getSettings().theme());
+                AppSettings previous = settingsService.getSettings();
+                themeManager.setTheme(previous.theme());
+                scaledView.setZoom(previous.zoomPercent());
                 tasks.error(error);
             });
         });

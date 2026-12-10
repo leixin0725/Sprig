@@ -44,7 +44,7 @@ public final class WorkbenchScenario {
             String ws = fx(w::workspace);
             String parent = fx(() -> w.bench.layout.active.selected.id());
             var child = ctx.topicTreeService().createChildNode(ws, parent, "第二话题");
-            ctx.fileService().writeTextFile(ws, "files/test.md", "# 资料\n\n正文", null);
+            ctx.fileService().writeTextFile(ws, "files/test.md", "# 资料\n\n正文 **重点 Bold**", null);
             fx(() -> { w.refreshNodes(ws, () -> {}); return null; });
             waitFor(() -> w.nodes.containsKey(child.id()) && w.filesPanel.entries().size() >= 3);
             ContentKey a = new ContentKey(ws, false, parent);
@@ -56,6 +56,7 @@ public final class WorkbenchScenario {
             checkSplit(a, b, file);
             waitFor(() -> w.lookupAll(".web-view").stream().filter(v -> v.isVisible() && v instanceof WebView web
                     && web.getEngine().getDocument() != null).count() >= 3);
+            checkWindowControls();
             checkThemeSwitch();
             fx(() -> { w.sidebar.toggle(); return null; });
             stop();
@@ -64,6 +65,8 @@ public final class WorkbenchScenario {
                 assertEquals(3, w.bench.layout.groups().size());
                 assertFalse(w.sidebar.shown());
                 assertEquals(AppTheme.DARK, w.themeManager.currentTheme());
+                assertEquals(110, ctx.settingsService().getSettings().zoomPercent());
+                assertZoom(110);
                 assertEquals(b, w.bench.layout.active.selected);
                 assertEquals("未发送草稿", input().getText());
                 assertNotNull(w.bench.layout.owner(file));
@@ -89,22 +92,23 @@ public final class WorkbenchScenario {
     }
 
     private static void checkThemeSwitch() throws Exception {
-        chooseTheme(AppTheme.DARK, ButtonType.OK);
+        chooseTheme(AppTheme.DARK, 110, ButtonType.OK);
         waitFor(() -> ctx.settingsService().getSettings().theme() == AppTheme.DARK);
-        chooseTheme(AppTheme.LIGHT, ButtonType.CANCEL);
+        chooseTheme(AppTheme.LIGHT, 125, ButtonType.CANCEL);
         waitFor(() -> w.themeManager.currentTheme() == AppTheme.DARK);
         fx(() -> {
             assertTheme(AppTheme.DARK);
+            assertZoom(110);
             assertEquals(AppTheme.DARK, ctx.settingsService().getSettings().theme());
             return null;
         });
-        chooseTheme(AppTheme.LIGHT, ButtonType.OK);
+        chooseTheme(AppTheme.LIGHT, 100, ButtonType.OK);
         waitFor(() -> ctx.settingsService().getSettings().theme() == AppTheme.LIGHT);
-        chooseTheme(AppTheme.DARK, ButtonType.OK);
+        chooseTheme(AppTheme.DARK, 110, ButtonType.OK);
         waitFor(() -> ctx.settingsService().getSettings().theme() == AppTheme.DARK);
     }
 
-    private static void chooseTheme(AppTheme theme, ButtonType exit) throws Exception {
+    private static void chooseTheme(AppTheme theme, int zoom, ButtonType exit) throws Exception {
         fx(() -> {
             Button settings = w.lookupAll(".top-bar .button").stream()
                     .filter(node -> "模型及主题设置".equals(node.getAccessibleText()))
@@ -115,6 +119,8 @@ public final class WorkbenchScenario {
                         .map(DialogPane.class::cast).findFirst().orElseThrow();
                 try {
                     selectTheme(dialog, theme);
+                    selectZoom(dialog, zoom);
+                    assertZoom(zoom);
                     assertTheme(theme);
                     assertTrue(dialog.getStylesheets().stream().anyMatch(css -> css.endsWith(
                             theme == AppTheme.DARK ? "app-dark.css" : "app-light.css")));
@@ -140,14 +146,60 @@ public final class WorkbenchScenario {
         selector.getSelectionModel().select(theme);
     }
 
+    @SuppressWarnings("unchecked")
+    private static void selectZoom(DialogPane dialog, int percent) {
+        ComboBox<Integer> selector = dialog.lookupAll(".combo-box").stream().map(ComboBox.class::cast)
+                .filter(combo -> combo.getItems().contains(percent))
+                .map(combo -> (ComboBox<Integer>) combo).findFirst().orElseThrow();
+        selector.getSelectionModel().select(Integer.valueOf(percent));
+    }
+
+    private static void assertZoom(int percent) {
+        assertEquals(percent / 100.0, w.getLocalToSceneTransform().getMxx(), .001);
+        w.lookupAll(".web-view").forEach(view ->
+                assertEquals(percent / 100.0, view.getLocalToSceneTransform().getMxx(), .001));
+    }
+
+    private static void checkWindowControls() throws Exception {
+        fx(() -> {
+            assertEquals(javafx.stage.StageStyle.UNDECORATED, stage.getStyle());
+            windowButton("最大化").fire();
+            return null;
+        });
+        waitFor(() -> stage.isMaximized());
+        fx(() -> { windowButton("还原窗口").fire(); return null; });
+        waitFor(() -> !stage.isMaximized());
+        fx(() -> {
+            stage.setOnCloseRequest(javafx.event.Event::consume);
+            windowButton("关闭窗口").fire();
+            assertTrue(stage.isShowing());
+            stage.setOnCloseRequest(null);
+            return null;
+        });
+    }
+
+    private static Button windowButton(String label) {
+        return w.lookupAll(".window-controls .button").stream().map(Button.class::cast)
+                .filter(button -> label.equals(button.getAccessibleText())).findFirst().orElseThrow();
+    }
+
     private static void assertTheme(AppTheme theme) {
         String color = theme == AppTheme.DARK ? "rgb(38, 38, 38)" : "rgb(229, 226, 218)";
         var views = w.lookupAll(".web-view").stream().filter(WebView.class::isInstance)
                 .map(WebView.class::cast).filter(view -> view.getEngine().getDocument() != null).toList();
         assertTrue(views.size() >= 3);
+        boolean documentBoldFound = false;
         for (WebView view : views) {
-            assertEquals(color, view.getEngine().executeScript("getComputedStyle(document.body).backgroundColor"));
+            var engine = view.getEngine();
+            assertEquals(color, engine.executeScript("getComputedStyle(document.body).backgroundColor"));
+            if (Boolean.TRUE.equals(engine.executeScript("!!document.querySelector('p strong')"))) {
+                assertEquals("700", engine.executeScript("getComputedStyle(document.querySelector('p strong')).fontWeight"));
+                assertNotEquals(engine.executeScript("getComputedStyle(document.body).color"),
+                        engine.executeScript("getComputedStyle(document.querySelector('p strong')).color"));
+                documentBoldFound = true;
+            }
         }
+        assertTrue(documentBoldFound);
     }
 
     private static void checkPreview(ContentKey a, ContentKey b, ContentKey file) throws Exception {
@@ -248,7 +300,9 @@ public final class WorkbenchScenario {
                     ctx.referenceService(), ctx.chatService(), ctx.settingsService(), themes, ctx.modeLabel(),
                     new WorkbenchState(ctx.workbench()));
             stage = new Stage();
-            Scene scene = new Scene(w, 1080, 690);
+            stage.initStyle(javafx.stage.StageStyle.UNDECORATED);
+            Scene scene = new Scene(w.scaledView(), 1080, 690);
+            w.installWindowBar(stage, scene);
             themes.attachScene(scene);
             stage.setScene(scene);
             stage.show();

@@ -39,7 +39,9 @@ public final class SprigApp extends Application {
                 ctx.settingsService(),
                 themeManager,
                 ctx.modeLabel(), state);
-        Scene scene = new Scene(root);
+        stage.initStyle(javafx.stage.StageStyle.UNDECORATED);
+        Scene scene = new Scene(root.scaledView());
+        root.installWindowBar(stage, scene);
         var bounds = javafx.stage.Screen.getPrimary().getVisualBounds();
         stage.setWidth(Math.min(bounds.getWidth(), state.width()));
         stage.setHeight(Math.min(bounds.getHeight(), state.height()));

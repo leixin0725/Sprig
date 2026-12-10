@@ -11,7 +11,7 @@ body {
 main { max-width:800px; margin:auto; }
 p { margin:12px 0; }
 h1,h2,h3,h4,h5,h6 { line-height:1.4; margin:1.15em 0 .5em; }
-h1,h2,h3,strong,th { font-weight:600; }
+h1,h2,h3,th { font-weight:600; }
 h4,h5,h6 { font-weight:500; }
 h1 { color:var(--red); font-size:24px; }
 h2 { color:var(--orange); font-size:20px; }
@@ -19,7 +19,8 @@ h3 { color:var(--yellow); font-size:17px; }
 h4 { color:var(--green); font-size:15.3px; }
 h5 { color:var(--blue); font-size:14.4px; }
 h6 { color:var(--purple); font-size:14.4px; }
-strong,th { color:var(--bold); }
+strong,b { font-weight:700; color:var(--bold); }
+th { color:var(--bold); }
 em,.status,.hljs-comment,.hljs-quote { color:var(--muted); }
 a { color:var(--link); text-decoration:underline; }
 mark { background:var(--mark); color:inherit; }

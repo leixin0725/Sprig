@@ -24,6 +24,7 @@ public final class SqliteSettingsRepository implements SettingsRepository {
     private static final String KEY_BASE_URL = "model.base_url";
     private static final String KEY_MODEL_ID = "model.model_id";
     private static final String KEY_API_KEY = "model.api_key";
+    private static final String KEY_ZOOM = "ui.zoom_percent";
     private static final String KEY_THEME = "ui.theme";
 
     private final DatabaseManager db;
@@ -52,7 +53,15 @@ public final class SqliteSettingsRepository implements SettingsRepository {
         String modelId = values.getOrDefault(KEY_MODEL_ID, provider.defaultModelId());
         String apiKey = values.getOrDefault(KEY_API_KEY, "");
         AppTheme theme = AppTheme.fromName(values.get(KEY_THEME));
-        return new AppSettings(provider, baseUrl, modelId, apiKey, theme);
+        return new AppSettings(provider, baseUrl, modelId, apiKey, theme, parseZoom(values.get(KEY_ZOOM)));
+    }
+
+    private static int parseZoom(String value) {
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException ex) {
+            return AppSettings.DEFAULT_ZOOM;
+        }
     }
 
     @Override
@@ -63,7 +72,8 @@ public final class SqliteSettingsRepository implements SettingsRepository {
                 KEY_BASE_URL, settings.baseUrl(),
                 KEY_MODEL_ID, settings.modelId(),
                 KEY_API_KEY, settings.apiKey(),
-                KEY_THEME, settings.theme().name()
+                KEY_THEME, settings.theme().name(),
+                KEY_ZOOM, Integer.toString(settings.zoomPercent())
         );
         String sql = """
                 INSERT INTO app_settings (key, value) VALUES (?, ?)
