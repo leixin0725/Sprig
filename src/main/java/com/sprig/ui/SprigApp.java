@@ -54,7 +54,10 @@ public final class SprigApp extends Application {
         stage.show();
 
         if (smokeExit) {
-            Platform.runLater(stage::close);
+            // 预览也要等工作区异步加载完毕，才能发现初始化错误。
+            root.disabledProperty().addListener((o, old, disabled) -> {
+                if (!disabled) Platform.runLater(stage::close);
+            });
         }
     }
 

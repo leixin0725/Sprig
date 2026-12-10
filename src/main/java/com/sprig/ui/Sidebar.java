@@ -77,6 +77,10 @@ final class Sidebar extends BorderPane {
         } else {
             columns.getItems().add(0, panels);
             resize();
+            var fade = new javafx.animation.FadeTransition(javafx.util.Duration.millis(120), panels);
+            fade.setFromValue(.45);
+            fade.setToValue(1);
+            fade.play();
         }
     }
 }

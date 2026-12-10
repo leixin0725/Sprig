@@ -36,11 +36,16 @@ public final class Icons {
     }
 
     static Button button(String icon, String title, Runnable action) {
+        Button button = button(icon, title);
+        button.setOnAction(e -> action.run());
+        return button;
+    }
+
+    static Button button(String icon, String title) {
         Button button = new Button("", glyph(icon));
         button.setAccessibleText(title);
         button.setTooltip(new Tooltip(title));
         button.getStyleClass().add("icon");
-        button.setOnAction(e -> action.run());
         return button;
     }
 }

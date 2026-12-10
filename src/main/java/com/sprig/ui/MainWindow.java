@@ -165,6 +165,7 @@ public final class MainWindow extends BorderPane {
         all.forEach(n -> nodes.put(n.id(), n));
         drafts.keySet().retainAll(nodes.keySet());
         tree.setNodes(all, null);
+        filesPanel.setNodeTitles(all);
         bench.closeWhere(k -> !k.file() && !nodes.containsKey(k.id()));
         bench.closeWhere(k -> k.file() && k.id().startsWith("nodes/")
                 && !nodes.containsKey(k.id().split("/", 3)[1]));

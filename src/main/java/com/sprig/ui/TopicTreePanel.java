@@ -1,27 +1,25 @@
 package com.sprig.ui;
 
 import com.sprig.domain.TopicNode;
-import javafx.geometry.Insets;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.KeyCode;
-import java.util.function.BiConsumer;
-import static com.sprig.ui.Workbench.item;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
-import javafx.scene.control.Label;
 import javafx.scene.control.TreeCell;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.BiConsumer;
+
+import static com.sprig.ui.Workbench.item;
 
 /**
  * 左侧话题树导航面板：展示层级、归档标记并提供建枝、归档与删除入口。
@@ -29,9 +27,9 @@ import java.util.function.Consumer;
 public final class TopicTreePanel extends BorderPane {
 
     private final TreeView<TopicNode> treeView = new TreeView<>();
-    private final Button btnNewChild = new Button("分支");
-    private final Button btnArchive = new Button("归档");
-    private final Button btnDelete = new Button("删除");
+    private final Button btnNewChild = Icons.button("git-branch-plus", "创建子话题");
+    private final Button btnArchive = Icons.button("archive", "归档");
+    private final Button btnDelete = Icons.button("trash-2", "删除子树");
 
     private final Map<String, TreeItem<TopicNode>> itemMap = new HashMap<>();
     private final BiConsumer<String, TopicNode> action;
@@ -49,18 +47,11 @@ public final class TopicTreePanel extends BorderPane {
     }
 
     private void initLayout() {
-        Label title = new Label("");
-        title.getStyleClass().add("section-title");
-
-        HBox actions = new HBox(4, btnNewChild, btnArchive, btnDelete);
-        actions.setAlignment(Pos.CENTER_RIGHT);
-
-        HBox header = new HBox(6, title, actions);
-        HBox.setHgrow(title, Priority.ALWAYS);
+        HBox header = new HBox(2, btnNewChild, btnArchive, btnDelete);
         header.setAlignment(Pos.CENTER_LEFT);
-        header.setPadding(new Insets(8, 8, 6, 8));
         header.getStyleClass().add("panel-header");
-
+        btnDelete.getStyleClass().add("danger");
+        treeView.setFixedCellSize(24);
         treeView.setShowRoot(true);
         treeView.setCellFactory(tv -> new TreeCell<>() {
             {
@@ -90,7 +81,7 @@ public final class TopicTreePanel extends BorderPane {
 
         setTop(header);
         setCenter(treeView);
-        setPrefWidth(250);
+        setMinSize(0, 0);
     }
 
     private void bindEvents() {
@@ -100,7 +91,6 @@ public final class TopicTreePanel extends BorderPane {
         treeView.getSelectionModel().selectedItemProperty().addListener((obs, oldItem, newItem) -> {
             TopicNode node = newItem == null ? null : newItem.getValue();
             updateButtonStates(node);
-
         });
         btnNewChild.setOnAction(e -> {
             TopicNode selected = getSelectedNode();
@@ -128,10 +118,11 @@ public final class TopicTreePanel extends BorderPane {
             updateButtonStates(null);
             return;
         }
+        var previous = new HashMap<>(itemMap);
         itemMap.clear();
         for (TopicNode node : nodes) {
             TreeItem<TopicNode> item = new TreeItem<>(node);
-            item.setExpanded(true);
+            item.setExpanded(!previous.containsKey(node.id()) || previous.get(node.id()).isExpanded());
             itemMap.put(node.id(), item);
         }
         TreeItem<TopicNode> rootItem = null;
@@ -174,7 +165,13 @@ public final class TopicTreePanel extends BorderPane {
 
     void select(String id) {
         if (id == null) treeView.getSelectionModel().clearSelection();
-        else treeView.getSelectionModel().select(itemMap.get(id));
+        else {
+            var item = itemMap.get(id);
+            if (item == null || treeView.getSelectionModel().getSelectedItem() == item) return;
+            for (var parent = item.getParent(); parent != null; parent = parent.getParent()) parent.setExpanded(true);
+            treeView.getSelectionModel().select(item);
+            treeView.scrollTo(treeView.getRow(item));
+        }
     }
 
     public TopicNode getSelectedNode() {
@@ -199,7 +196,10 @@ public final class TopicTreePanel extends BorderPane {
         boolean isRoot = hasNode && node.parentId() == null;
         btnNewChild.setDisable(!hasNode || node.archived());
         btnArchive.setDisable(!hasNode || isRoot);
-        btnArchive.setText(hasNode && node.archived() ? "恢复" : "归档");
+        boolean archived = hasNode && node.archived();
+        btnArchive.setGraphic(Icons.glyph(archived ? "archive-restore" : "archive"));
+        btnArchive.setAccessibleText(archived ? "恢复" : "归档");
+        btnArchive.getTooltip().setText(btnArchive.getAccessibleText());
         btnDelete.setDisable(!hasNode || isRoot);
     }
 }

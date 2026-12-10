@@ -12,7 +12,13 @@
     -fx-faint-focus-color: rgba(133, 199, 192, 0.20);
     -fx-selection-bar: #2F5E59;
     -fx-selection-bar-non-focused: #353535;
-    -fx-font-family: "Inter", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+    -fx-font-family: "Microsoft YaHei UI";
+    -sprig-surface: #212121;
+    -sprig-line: #383838;
+    -sprig-hover: #353535;
+    -sprig-selected: #344645;
+    -sprig-accent: #85C7C0;
+    -sprig-danger: #D04255;
     -fx-background-color: #262626;
 }
 

@@ -46,6 +46,7 @@ public final class WorkspaceFilesPanel extends BorderPane {
     private Predicate<String> canDelete = path -> true;
     private final TreeView<String> tree = new TreeView<>();
     private final Map<String, TreeItem<String>> items = new HashMap<>();
+    private final Map<String, String> nodeTitles = new HashMap<>();
     private final Map<String, WorkspaceFileEntry> byPath = new HashMap<>();
     private final Button editButton = Icons.button("pencil", "编辑", this::editSelected);
     private final Button deleteButton = Icons.button("trash-2", "删除文件", () -> selected(this::delete));
@@ -88,6 +89,12 @@ public final class WorkspaceFilesPanel extends BorderPane {
     void setCanDelete(Predicate<String> guard) { canDelete = guard; }
 
     List<WorkspaceFileEntry> entries() { return entries; }
+
+    void setNodeTitles(Iterable<com.sprig.domain.TopicNode> nodes) {
+        nodeTitles.clear();
+        nodes.forEach(n -> nodeTitles.put(n.dirRelativePath(), n.title()));
+        tree.refresh();
+    }
 
     void showWorkspace(String ws) {
         workspace = ws;
@@ -183,7 +190,7 @@ public final class WorkspaceFilesPanel extends BorderPane {
             setText(null);
             if (empty || path == null) return;
             WorkspaceFileEntry file = byPath.get(path);
-            setText(path.substring(path.lastIndexOf('/') + 1));
+            setText(nodeTitles.getOrDefault(path, path.substring(path.lastIndexOf('/') + 1)));
             setTooltip(new Tooltip(path));
             setGraphic(Icons.glyph(file == null ? "folder" : file.cognitionFile() ? "brain" : "file-text"));
             if (file != null) setContextMenu(fileMenu(file));
