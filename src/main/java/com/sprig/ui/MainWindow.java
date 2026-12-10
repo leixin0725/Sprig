@@ -365,7 +365,7 @@ public final class MainWindow extends BorderPane {
     Region scaledView() { return scaledView; }
 
     void installWindowBar(javafx.stage.Stage stage, javafx.scene.Scene scene) {
-        new WindowBar(stage, scene, (HBox) getTop(), titleDragArea);
+        new WindowBar(stage, scene, (HBox) getTop(), titleDragArea, themeManager);
     }
 
     private void openSettingsDialog() {

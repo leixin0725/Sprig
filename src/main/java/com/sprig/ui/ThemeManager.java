@@ -3,11 +3,15 @@ package com.sprig.ui;
 import com.sprig.domain.AppTheme;
 import javafx.scene.Scene;
 import javafx.scene.control.Dialog;
+import javafx.stage.Window;
+import javafx.stage.WindowEvent;
 
 import java.net.URL;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.function.Consumer;
@@ -22,6 +26,7 @@ public final class ThemeManager {
     private static final String DARK_CSS = stylesheetPath("/styles/app-dark.css");
 
     private final Set<Scene> scenes = new CopyOnWriteArraySet<>();
+    private final Set<Window> trackedWindows = Collections.newSetFromMap(new WeakHashMap<>());
     private final List<Consumer<MarkdownRenderService.Theme>> markdownThemeListeners = new CopyOnWriteArrayList<>();
     private volatile AppTheme currentTheme = AppTheme.LIGHT;
 
@@ -43,6 +48,7 @@ public final class ThemeManager {
         }
         scenes.add(scene);
         applyStylesheet(scene.getStylesheets(), currentTheme);
+        observeSceneWindow(scene);
     }
 
     public void addMarkdownThemeListener(Consumer<MarkdownRenderService.Theme> listener) {
@@ -61,6 +67,9 @@ public final class ThemeManager {
         for (Scene scene : scenes) {
             applyStylesheet(scene.getStylesheets(), target);
         }
+        for (Window window : List.copyOf(trackedWindows)) {
+            Win32WindowBridge.applyWindowTheme(window, target);
+        }
         MarkdownRenderService.Theme mdTheme = toMarkdownTheme(target);
         for (Consumer<MarkdownRenderService.Theme> listener : markdownThemeListeners) {
             listener.accept(mdTheme);
@@ -72,6 +81,37 @@ public final class ThemeManager {
             return;
         }
         applyStylesheet(dialog.getDialogPane().getStylesheets(), currentTheme);
+        Scene scene = dialog.getDialogPane().getScene();
+        if (scene != null) {
+            observeSceneWindow(scene);
+        } else {
+            dialog.getDialogPane().sceneProperty().addListener((obs, old, attached) -> {
+                if (attached != null) observeSceneWindow(attached);
+            });
+        }
+    }
+
+    private void observeSceneWindow(Scene scene) {
+        Window window = scene.getWindow();
+        if (window != null) {
+            trackWindow(window);
+            return;
+        }
+        scene.windowProperty().addListener((obs, old, attached) -> {
+            if (attached != null) trackWindow(attached);
+        });
+    }
+
+    private void trackWindow(Window window) {
+        if (!trackedWindows.add(window)) {
+            Win32WindowBridge.applyWindowTheme(window, currentTheme);
+            return;
+        }
+        if (window.isShowing()) {
+            Win32WindowBridge.applyWindowTheme(window, currentTheme);
+        }
+        window.addEventHandler(WindowEvent.WINDOW_SHOWN, e ->
+                Win32WindowBridge.applyWindowTheme(window, currentTheme));
     }
 
     private static void applyStylesheet(List<String> stylesheets, AppTheme theme) {

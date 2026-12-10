@@ -17,12 +17,15 @@ final class WindowBar {
     private final Stage stage;
     private final Scene scene;
     private final Button maximize;
+    private final Region dragArea;
     private Pointer drag;
     private Pointer resize;
+    private boolean fallbackInstalled;
 
-    WindowBar(Stage stage, Scene scene, HBox toolbar, Region dragArea) {
+    WindowBar(Stage stage, Scene scene, HBox toolbar, Region dragArea, ThemeManager themes) {
         this.stage = stage;
         this.scene = scene;
+        this.dragArea = dragArea;
         dragArea.setMinWidth(24);
         dragArea.setMaxHeight(Double.MAX_VALUE);
         dragArea.setPickOnBounds(true);
@@ -37,6 +40,15 @@ final class WindowBar {
         toolbar.getChildren().add(controls);
         stage.maximizedProperty().addListener((obs, old, current) -> updateMaximizeButton(current));
 
+        if (!Win32WindowBridge.install(stage, toolbar, maximize, this::toggleMaximized,
+                themes::currentTheme, this::installFallback)) {
+            installFallback();
+        }
+    }
+
+    private void installFallback() {
+        if (fallbackInstalled) return;
+        fallbackInstalled = true;
         dragArea.setOnMousePressed(event -> {
             if (event.isPrimaryButtonDown()) drag = pointer(event, 0, 0);
         });

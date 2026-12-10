@@ -19,6 +19,8 @@
     -sprig-selected: #D8D2C8;
     -sprig-accent: #7A383F;
     -sprig-danger: #9B4050;
+    -sprig-scroll-thumb: rgba(93, 90, 84, 0.30);
+    -sprig-scroll-thumb-hover: rgba(93, 90, 84, 0.50);
     -fx-background-color: #E5E2DA;
 }
 
@@ -54,14 +56,11 @@
     -fx-background-color: #D2CCC1;
     -fx-text-fill: #3A3732;
     -fx-padding: 3 8 3 8;
-    -fx-background-radius: 4;
 }
 
 .suggestion-card {
     -fx-background-color: #D6D1C7;
     -fx-border-color: #A8A299;
-    -fx-border-radius: 4;
-    -fx-background-radius: 4;
 }
 
 .split-pane {
@@ -101,14 +100,17 @@
 .combo-box-base {
     -fx-background-color: #E9E5DD;
     -fx-border-color: #B2ABA0;
-    -fx-border-radius: 4;
-    -fx-background-radius: 4;
     -fx-text-fill: #262626;
 }
 
 .button:hover,
 .combo-box-base:hover {
     -fx-background-color: #DDD7CD;
+}
+
+.combo-box-popup .list-view {
+    -fx-background-color: #EFECE6;
+    -fx-border-color: #B2ABA0;
 }
 
 .primary-button {
@@ -134,8 +136,6 @@
 .password-field,
 .text-area {
     -fx-border-color: #B2ABA0;
-    -fx-border-radius: 4;
-    -fx-background-radius: 4;
 }
 
 .dialog-pane {

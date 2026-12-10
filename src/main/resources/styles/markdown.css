@@ -40,15 +40,15 @@ table { border-collapse:collapse; min-width:100%; font-variant-numeric:tabular-n
 th,td { text-align:left; border:1px solid var(--line); padding:4px 12px; }
 tbody tr:nth-child(even) { background:var(--stripe); }
 pre,code { font-family:"Cascadia Mono",Consolas,monospace; background:var(--inset);
-    color:var(--code); border-radius:4px; font-size:.875em; }
+    color:var(--code); border-radius:5px; font-size:.875em; }
 code { padding:2px 4px; }
-pre { position:relative; padding:12px 38px 12px 14px; white-space:pre-wrap; overflow-wrap:anywhere; }
+pre { position:relative; padding:12px 38px 12px 14px; border-radius:8px; white-space:pre-wrap; overflow-wrap:anywhere; }
 pre code { font-size:inherit; padding:0; }
 .hljs-keyword,.hljs-selector-tag,.hljs-meta { color:var(--purple); }
 .hljs-string,.hljs-attr { color:var(--green); }
 .hljs-variable,.hljs-number,.hljs-literal { color:var(--orange); }
 .hljs-title,.hljs-built_in,.hljs-type,.hljs-name { color:var(--blue); }
-img { max-width:100%; height:auto; border-radius:4px; opacity:1; }
+img { max-width:100%; height:auto; border-radius:6px; opacity:1; }
 .message { margin:0 0 18px; }
 .user { padding:10px 14px 5px; background:var(--stripe); border-radius:8px; }
 .user pre,.user code { background:var(--page); }
@@ -57,14 +57,14 @@ img { max-width:100%; height:auto; border-radius:4px; opacity:1; }
 .actions { display:flex; gap:4px; margin-top:6px; flex-wrap:wrap; }
 .user .actions { opacity:0; }
 .user:hover .actions,.user:focus-within .actions { opacity:1; }
-button { padding:5px 7px; color:var(--muted); font:inherit; font-size:13px; background:none; border:0; border-radius:4px; cursor:pointer; }
+button { padding:5px 7px; color:var(--muted); font:inherit; font-size:13px; background:none; border:0; border-radius:6px; cursor:pointer; }
 button:hover,button:focus { color:var(--link); background:var(--inset); }
 button:focus-visible { outline:1px solid var(--link); }
 button:active { background:var(--line); }
 button:disabled { opacity:.5; cursor:default; }
 .glyph { font:15px/1 Lucide; }
 .copy-code { position:absolute; top:6px; right:6px; }
-.tools,.proposal { border:1px solid var(--line); border-radius:7px; padding:9px 12px; margin:10px 0; font-size:13px; }
+.tools,.proposal { border:1px solid var(--line); border-radius:8px; padding:9px 12px; margin:10px 0; font-size:13px; }
 summary { cursor:pointer; }
 details details { padding:6px 0 0 10px; }
 .proposal button,#latest { background:var(--inset); color:var(--link); margin-right:6px; }
@@ -74,14 +74,14 @@ details details { padding:6px 0 0 10px; }
     margin-right:6px; border-radius:50%; border:2px solid var(--line); border-top-color:var(--link);
     animation:spin .8s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
-#latest { position:fixed; bottom:12px; left:50%; transform:translateX(-50%); border:1px solid var(--line); padding:7px 12px; }
+#latest { position:fixed; bottom:12px; left:50%; transform:translateX(-50%); border:1px solid var(--line); border-radius:999px; padding:7px 14px; }
 
 .message.editing > .body,.message.editing > .actions { display:none; }
 .message-editor { text-align:right; }
 .message-editor textarea {
     display:block; width:100%; box-sizing:border-box; resize:vertical; padding:8px 10px;
     color:var(--text); background:var(--page); font:inherit;
-    border:1px solid var(--line); border-radius:6px;
+    border:1px solid var(--line); border-radius:8px;
 }
 .message-editor textarea:focus { outline:1px solid var(--link); }
 .message-editor button { margin:6px 0 2px 6px; }

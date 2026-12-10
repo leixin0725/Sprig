@@ -163,6 +163,11 @@ public final class WorkbenchScenario {
     private static void checkWindowControls() throws Exception {
         fx(() -> {
             assertEquals(javafx.stage.StageStyle.UNDECORATED, stage.getStyle());
+            if (Win32WindowBridge.isWindows()) {
+                assertTrue(Win32WindowBridge.isAttached(stage));
+            }
+            assertTrue(w.lookup(".top-bar").getBoundsInParent().getHeight() > 0);
+            assertTrue(stage.getScene().getStylesheets().stream().anyMatch(css -> css.endsWith("workbench.css")));
             windowButton("最大化").fire();
             return null;
         });
