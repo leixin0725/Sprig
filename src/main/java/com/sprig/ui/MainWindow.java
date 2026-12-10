@@ -38,6 +38,7 @@ public final class MainWindow extends BorderPane {
     private final Map<ContentKey, Runnable> running = new HashMap<>();
     private Workspace current;
     private boolean loading;
+    private boolean savingSettings;
 
     MainWindow(WorkspaceService workspaces, TopicTreeService topics, WorkspaceFileService files,
                ReferenceService references, ChatService chat, SettingsService settingsService,
@@ -360,14 +361,23 @@ public final class MainWindow extends BorderPane {
     }
 
     private void openSettingsDialog() {
+        if (savingSettings) return;
         SettingsDialog dialog = new SettingsDialog(settingsService.getSettings(), themeManager);
-        dialog.showAndWait().ifPresent(updated -> tasks.run(() -> {
-            settingsService.updateSettings(updated);
-            return updated;
-        }, saved -> {
-            themeManager.setTheme(saved.theme());
-            updateModeBadge(saved);
-        }));
+        dialog.showAndWait().ifPresent(updated -> {
+            savingSettings = true;
+            tasks.run(() -> {
+                settingsService.updateSettings(updated);
+                return settingsService.getSettings();
+            }, saved -> {
+                savingSettings = false;
+                themeManager.setTheme(saved.theme());
+                updateModeBadge(saved);
+            }, error -> {
+                savingSettings = false;
+                themeManager.setTheme(settingsService.getSettings().theme());
+                tasks.error(error);
+            });
+        });
     }
 
     private void updateModeBadge(AppSettings settings) {

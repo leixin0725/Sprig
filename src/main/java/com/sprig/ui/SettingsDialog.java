@@ -48,6 +48,9 @@ public final class SettingsDialog extends Dialog<AppSettings> {
 
         initControls(current);
         bindEvents();
+        setOnHidden(event -> {
+            if (getResult() == null) this.themeManager.setTheme(current.theme());
+        });
 
         Button okButton = (Button) getDialogPane().lookupButton(ButtonType.OK);
         okButton.setText("保存");
@@ -148,6 +151,12 @@ public final class SettingsDialog extends Dialog<AppSettings> {
     }
 
     private void bindEvents() {
+        cmbTheme.valueProperty().addListener((obs, previous, theme) -> {
+            if (theme == null) return;
+            themeManager.setTheme(theme);
+            themeManager.styleDialog(this);
+        });
+
         cmbProvider.valueProperty().addListener((obs, oldPreset, newPreset) -> {
             if (newPreset == null) {
                 return;

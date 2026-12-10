@@ -5,11 +5,16 @@ import com.sprig.domain.AppTheme;
 import com.sprig.domain.RequestStatus;
 import javafx.application.Platform;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.DialogPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.web.WebView;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -51,10 +56,8 @@ public final class WorkbenchScenario {
             checkSplit(a, b, file);
             waitFor(() -> w.lookupAll(".web-view").stream().filter(v -> v.isVisible() && v instanceof WebView web
                     && web.getEngine().getDocument() != null).count() >= 3);
-            var settings = ctx.settingsService().getSettings();
-            ctx.settingsService().updateSettings(new com.sprig.domain.AppSettings(settings.provider(),
-                    settings.baseUrl(), settings.modelId(), settings.apiKey(), AppTheme.DARK));
-            fx(() -> { w.themeManager.setTheme(AppTheme.DARK); w.sidebar.toggle(); return null; });
+            checkThemeSwitch();
+            fx(() -> { w.sidebar.toggle(); return null; });
             stop();
             start(data);
             fx(() -> {
@@ -82,6 +85,68 @@ public final class WorkbenchScenario {
         } finally {
             if (stage != null) stop();
             Platform.exit();
+        }
+    }
+
+    private static void checkThemeSwitch() throws Exception {
+        chooseTheme(AppTheme.DARK, ButtonType.OK);
+        waitFor(() -> ctx.settingsService().getSettings().theme() == AppTheme.DARK);
+        chooseTheme(AppTheme.LIGHT, ButtonType.CANCEL);
+        waitFor(() -> w.themeManager.currentTheme() == AppTheme.DARK);
+        fx(() -> {
+            assertTheme(AppTheme.DARK);
+            assertEquals(AppTheme.DARK, ctx.settingsService().getSettings().theme());
+            return null;
+        });
+        chooseTheme(AppTheme.LIGHT, ButtonType.OK);
+        waitFor(() -> ctx.settingsService().getSettings().theme() == AppTheme.LIGHT);
+        chooseTheme(AppTheme.DARK, ButtonType.OK);
+        waitFor(() -> ctx.settingsService().getSettings().theme() == AppTheme.DARK);
+    }
+
+    private static void chooseTheme(AppTheme theme, ButtonType exit) throws Exception {
+        fx(() -> {
+            Button settings = w.lookupAll(".top-bar .button").stream()
+                    .filter(node -> "模型及主题设置".equals(node.getAccessibleText()))
+                    .map(Button.class::cast).findFirst().orElseThrow();
+            FutureTask<Void> preview = new FutureTask<>(() -> {
+                DialogPane dialog = Window.getWindows().stream().filter(Window::isShowing)
+                        .map(window -> window.getScene().getRoot()).filter(DialogPane.class::isInstance)
+                        .map(DialogPane.class::cast).findFirst().orElseThrow();
+                try {
+                    selectTheme(dialog, theme);
+                    assertTheme(theme);
+                    assertTrue(dialog.getStylesheets().stream().anyMatch(css -> css.endsWith(
+                            theme == AppTheme.DARK ? "app-dark.css" : "app-light.css")));
+                } finally {
+                    ((Button) dialog.lookupButton(exit)).fire();
+                }
+                return null;
+            });
+            Platform.runLater(preview);
+            settings.fire();
+            preview.get(2, TimeUnit.SECONDS);
+            return null;
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void selectTheme(DialogPane dialog, AppTheme theme) {
+        ComboBox<AppTheme> selector = dialog.lookupAll(".combo-box").stream().map(ComboBox.class::cast)
+                .filter(combo -> combo.getItems().contains(theme))
+                .map(combo -> (ComboBox<AppTheme>) combo).findFirst().orElseThrow();
+        assertEquals("浅色", selector.getConverter().toString(AppTheme.LIGHT));
+        assertEquals("深色", selector.getConverter().toString(AppTheme.DARK));
+        selector.getSelectionModel().select(theme);
+    }
+
+    private static void assertTheme(AppTheme theme) {
+        String color = theme == AppTheme.DARK ? "rgb(38, 38, 38)" : "rgb(229, 226, 218)";
+        var views = w.lookupAll(".web-view").stream().filter(WebView.class::isInstance)
+                .map(WebView.class::cast).filter(view -> view.getEngine().getDocument() != null).toList();
+        assertTrue(views.size() >= 3);
+        for (WebView view : views) {
+            assertEquals(color, view.getEngine().executeScript("getComputedStyle(document.body).backgroundColor"));
         }
     }
 

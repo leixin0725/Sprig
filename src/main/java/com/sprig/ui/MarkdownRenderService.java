@@ -76,27 +76,27 @@ public final class MarkdownRenderService {
     }
 
     public String renderFullDocument(String markdown, Theme theme) {
-        return document(renderToBodyHtml(markdown), theme, "", "", "");
+        return document(renderToBodyHtml(markdown), theme, "", "", "", palette(theme));
     }
 
     String readingDocument(Theme theme) {
         return document("", theme, Assets.SCRIPT_POLICY, Assets.FONT,
-                "<script>" + Assets.HIGHLIGHT + "</script><script>" + Assets.READER + "</script>");
+                "<script>" + Assets.HIGHLIGHT + "</script><script>" + Assets.READER + "</script>", Assets.PALETTES);
     }
 
-    private static String document(String body, Theme theme, String policy, String font, String scripts) {
+    private static String document(String body, Theme theme, String policy, String font, String scripts, String palettes) {
         return """
                 <!DOCTYPE html>
-                <html lang="zh-CN">
+                <html lang="zh-CN" data-theme="%s">
                 <head>
                 <meta charset="UTF-8">
                 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; %s">
                 <style>%s%s</style>
-                <style id="palette">%s</style>
+                <style>%s</style>
                 </head>
                 <body><main>%s</main>%s</body>
                 </html>
-                """.formatted(policy, font, BASE_CSS, palette(theme), body, scripts);
+                """.formatted(theme.name(), policy, font, BASE_CSS, palettes, body, scripts);
     }
 
     static String palette(Theme theme) {
@@ -119,6 +119,9 @@ public final class MarkdownRenderService {
     }
 
     private static final class Assets {
+        // 切换根节点属性会触发 WebKit 重算变量，阅读位置与 DOM 无需重建。
+        static final String PALETTES = LIGHT_CSS.replace(":root", ":root[data-theme=LIGHT]")
+                + DARK_CSS.replace(":root", ":root[data-theme=DARK]");
         static final String HIGHLIGHT = resource("/reading/highlight.min.js");
         static final String READER = resource("/reading/reader.js");
         static final String SCRIPT_POLICY = "script-src " + hash(HIGHLIGHT) + " " + hash(READER) + ";";

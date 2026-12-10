@@ -155,7 +155,7 @@ public final class ReadingView extends BorderPane {
 
     private void applyTheme(MarkdownRenderService.Theme theme) {
         if (reader != null) {
-            engine.getDocument().getElementById("palette").setTextContent(MarkdownRenderService.palette(theme));
+            engine.getDocument().getDocumentElement().setAttribute("data-theme", theme.name());
         }
     }
 
