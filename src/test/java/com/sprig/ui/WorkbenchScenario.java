@@ -1,0 +1,175 @@
+package com.sprig.ui;
+
+import com.sprig.bootstrap.SprigContext;
+import com.sprig.domain.AppTheme;
+import com.sprig.domain.RequestStatus;
+import javafx.application.Platform;
+import javafx.scene.Scene;
+import javafx.scene.control.TextArea;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.web.WebView;
+import javafx.stage.Stage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 需要桌面环境的离线冒烟场景。两次启动复用同一临时目录，不接触正式数据库。 */
+public final class WorkbenchScenario {
+    private static final AtomicReference<Throwable> FAILURE = new AtomicReference<>();
+    private static Stage stage;
+    private static MainWindow w;
+    private static SprigContext ctx;
+
+    @org.junit.jupiter.api.Test
+    void workbenchLifecycle() throws Exception {
+        Path data = Files.createTempDirectory("sprig-ui-");
+        Platform.startup(() -> {
+            Platform.setImplicitExit(false);
+            Thread.currentThread().setUncaughtExceptionHandler((t, e) -> {
+                e.printStackTrace(System.err);
+                FAILURE.compareAndSet(null, e);
+            });
+        });
+        try {
+            start(data);
+            String ws = fx(w::workspace);
+            String parent = fx(() -> w.bench.layout.active.selected.id());
+            var child = ctx.topicTreeService().createChildNode(ws, parent, "第二话题");
+            ctx.fileService().writeTextFile(ws, "files/test.md", "# 资料\n\n正文", null);
+            fx(() -> { w.refreshNodes(ws, () -> {}); return null; });
+            waitFor(() -> w.nodes.containsKey(child.id()) && w.filesPanel.entries().size() >= 3);
+            ContentKey a = new ContentKey(ws, false, parent);
+            ContentKey b = new ContentKey(ws, false, child.id());
+            ContentKey file = new ContentKey(ws, true, "files/test.md");
+            checkPreview(a, b, file);
+            checkSending(a, b);
+            checkSplit(a, b, file);
+            waitFor(() -> w.lookupAll(".web-view").stream().filter(v -> v.isVisible() && v instanceof WebView web
+                    && web.getEngine().getDocument() != null).count() >= 3);
+            fx(() -> { w.themeManager.setTheme(AppTheme.DARK); w.sidebar.toggle(); return null; });
+            stop();
+            start(data);
+            fx(() -> {
+                assertEquals(3, w.bench.layout.groups().size());
+                assertFalse(w.sidebar.shown());
+                assertEquals(b, w.bench.layout.active.selected);
+                assertEquals("未发送草稿", input().getText());
+                assertNotNull(w.bench.layout.owner(file));
+                assertNotNull(w.bench.layout.owner(a));
+                key(KeyCode.B);
+                assertTrue(w.sidebar.shown());
+                key(KeyCode.DIGIT1);
+                assertEquals(a, w.bench.layout.active.selected);
+                key(KeyCode.W);
+                assertEquals(2, w.bench.layout.groups().size());
+                w.bench.open(b, true, false);
+                assertEquals("未发送草稿", input().getText());
+                return null;
+            });
+            assertEquals(2, ctx.chatService().loadMessages(parent).size());
+            assertNull(FAILURE.get());
+            System.out.println("WORKBENCH SCENARIO PASSED");
+        } finally {
+            if (stage != null) stop();
+            Platform.exit();
+        }
+    }
+
+    private static void checkPreview(ContentKey a, ContentKey b, ContentKey file) throws Exception {
+        fx(() -> {
+            w.bench.open(b, false, false);
+            input().setText("未发送草稿");
+            w.bench.open(file, false, false);
+            assertNull(w.bench.layout.owner(b));
+            assertNotNull(w.bench.layout.owner(a));
+            w.bench.open(b, false, false);
+            assertEquals("未发送草稿", input().getText());
+            w.bench.open(b, true, false);
+            assertNull(w.bench.layout.active.preview);
+            return null;
+        });
+    }
+
+    private static void checkSending(ContentKey a, ContentKey b) throws Exception {
+        fx(() -> {
+            w.bench.close(a);
+            w.bench.open(a, false, false);
+            input().setText("测试并行");
+            input().fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ENTER, false, true, false, false));
+            assertNull(w.bench.layout.active.preview);
+            w.bench.close(a);
+            assertEquals(b, w.bench.layout.active.selected);
+            return null;
+        });
+        waitFor(() -> ctx.chatService().loadMessages(a.id()).stream().anyMatch(m ->
+                m.role() == com.sprig.domain.MessageRole.ASSISTANT && m.status() == RequestStatus.COMPLETED));
+        fx(() -> {
+            w.bench.open(a, true, false);
+            assertTrue(input().getText().isEmpty());
+            return null;
+        });
+    }
+
+    private static void checkSplit(ContentKey a, ContentKey b, ContentKey file) throws Exception {
+        fx(() -> {
+            w.bench.open(file, true, true);
+            w.bench.layout.move(b, w.bench.layout.owner(file), 0, WorkbenchLayout.Edge.BOTTOM);
+            w.bench.rebuild();
+            assertEquals(3, w.bench.layout.groups().size());
+            w.bench.open(a, true, false);
+            assertSame(w.bench.layout.groups().getFirst(), w.bench.layout.active);
+            w.bench.focus(b);
+            assertEquals("未发送草稿", input().getText());
+            return null;
+        });
+    }
+
+    private static void key(KeyCode code) {
+        w.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, true, false, false));
+    }
+
+    private static TextArea input() {
+        return (TextArea) w.bench.current().view().lookup(".composer .text-area");
+    }
+
+    private static void start(Path data) throws Exception {
+        ctx = SprigContext.createPreview(data);
+        fx(() -> {
+            var themes = new ThemeManager(AppTheme.LIGHT);
+            w = new MainWindow(ctx.workspaceService(), ctx.topicTreeService(), ctx.fileService(),
+                    ctx.referenceService(), ctx.chatService(), ctx.settingsService(), themes, ctx.modeLabel(),
+                    new WorkbenchState(ctx.workbench()));
+            stage = new Stage();
+            Scene scene = new Scene(w, 1080, 690);
+            themes.attachScene(scene);
+            stage.setScene(scene);
+            stage.show();
+            return null;
+        });
+        waitFor(() -> !w.isDisabled() && w.bench.current() != null);
+    }
+
+    private static void stop() throws Exception {
+        fx(() -> { w.stop(); stage.hide(); stage = null; return null; });
+        ctx.close();
+    }
+
+    private static void waitFor(Callable<Boolean> condition) throws Exception {
+        long limit = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+        while (!fx(condition)) {
+            if (FAILURE.get() != null) throw new AssertionError(FAILURE.get());
+            if (System.nanoTime() > limit) fail("等待界面状态超时");
+            Thread.sleep(50);
+        }
+    }
+
+    private static <T> T fx(Callable<T> action) throws Exception {
+        FutureTask<T> task = new FutureTask<>(action);
+        Platform.runLater(task);
+        return task.get(20, TimeUnit.SECONDS);
+    }
+}

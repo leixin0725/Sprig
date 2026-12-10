@@ -1,326 +1,335 @@
 package com.sprig.ui;
 
-import com.sprig.application.ChatService;
-import com.sprig.application.ReferenceService;
-import com.sprig.application.SettingsService;
-import com.sprig.application.SprigException;
-import com.sprig.application.TopicTreeService;
-import com.sprig.application.WorkspaceFileService;
-import com.sprig.application.WorkspaceService;
-import com.sprig.domain.AppSettings;
-import com.sprig.domain.BranchSuggestion;
-import com.sprig.domain.TopicNode;
-import com.sprig.domain.Workspace;
-import javafx.geometry.Insets;
-import javafx.geometry.Orientation;
+import com.sprig.application.*;
+import com.sprig.domain.*;
+import javafx.animation.PauseTransition;
 import javafx.geometry.Pos;
-import javafx.scene.control.Alert;
-import javafx.scene.control.Button;
-import javafx.scene.control.ButtonType;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Label;
-import javafx.scene.control.SplitPane;
-import javafx.scene.control.TextInputDialog;
-import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.util.Duration;
 import javafx.util.StringConverter;
 
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-/**
- * 主窗口容器：左侧话题树与工作区管理，右侧根据当前节点动态切换单栏或父子双栏。
- */
+/** 工作区切换和导航的协调入口。分支及请求规则由应用服务执行。 */
 public final class MainWindow extends BorderPane {
-
-    private final WorkspaceService workspaceService;
-    private final TopicTreeService topicTreeService;
+    final TopicTreeService topics;
+    final WorkspaceFileService files;
+    final ReferenceService references;
+    final ChatService chat;
+    final ThemeManager themeManager;
+    final UiTasks tasks;
+    final MarkdownRenderService renderer = new MarkdownRenderService();
+    final Workbench bench;
+    final WorkspaceFilesPanel filesPanel;
+    final Sidebar sidebar;
+    final Map<String, TopicNode> nodes = new LinkedHashMap<>();
     private final SettingsService settingsService;
-    private final ThemeManager themeManager;
+    private final WorkspaceService workspaces;
+    private final WorkbenchState state;
     private final String modeLabel;
-    private final TopicTreePanel topicTreePanel = new TopicTreePanel();
-    private final WorkspaceFilesPanel filesPanel;
-
-    private final ChatView parentChatView;
-    private final ChatView childChatView;
-    private final SplitPane chatSplitPane = new SplitPane();
-    private Sidebar sidebar;
-
-    private final ComboBox<Workspace> workspaceSelector = new ComboBox<>();
-    private final Button btnNewWorkspace = new Button("+ 新建工作区");
-    private final Button btnSettings = new Button("⚙ 设置");
     private final Label lblModeBadge = new Label();
+    private final TopicTreePanel tree = new TopicTreePanel(this::navigate);
+    private final ComboBox<Workspace> selector = new ComboBox<>();
+    private final PauseTransition autosave = new PauseTransition(Duration.millis(450));
+    private Map<String, WorkbenchState.Draft> drafts = new HashMap<>();
+    private Workspace current;
+    private boolean loading;
 
-    private Workspace currentWorkspace;
-    private Map<String, TopicNode> nodeById = Map.of();
-
-    public MainWindow(
-            WorkspaceService workspaceService,
-            TopicTreeService topicTreeService,
-            WorkspaceFileService fileService,
-            ReferenceService referenceService,
-            ChatService chatService,
-            SettingsService settingsService,
-            ThemeManager themeManager,
-            String modeLabel) {
-        this.workspaceService = Objects.requireNonNull(workspaceService, "workspaceService must not be null");
-        this.topicTreeService = Objects.requireNonNull(topicTreeService, "topicTreeService must not be null");
-        this.settingsService = Objects.requireNonNull(settingsService, "settingsService must not be null");
-        this.themeManager = Objects.requireNonNull(themeManager, "themeManager must not be null");
-        this.modeLabel = modeLabel == null ? "" : modeLabel;
-        this.filesPanel = new WorkspaceFilesPanel(Objects.requireNonNull(fileService, "fileService must not be null"));
-        this.filesPanel.setThemeManager(this.themeManager);
-        Objects.requireNonNull(referenceService, "referenceService must not be null");
-        Objects.requireNonNull(chatService, "chatService must not be null");
-        MarkdownRenderService renderService = new MarkdownRenderService();
-        this.parentChatView = new ChatView(chatService, renderService);
-        this.childChatView = new ChatView(chatService, renderService);
-        this.parentChatView.configureContextServices(referenceService, fileService, topicTreeService);
-        this.childChatView.configureContextServices(referenceService, fileService, topicTreeService);
-        this.parentChatView.setThemeManager(this.themeManager);
-        this.childChatView.setThemeManager(this.themeManager);
-        this.themeManager.addMarkdownThemeListener(this.parentChatView::setTheme);
-        this.themeManager.addMarkdownThemeListener(this.childChatView::setTheme);
-        updateModeBadge(this.settingsService.getSettings());
+    MainWindow(WorkspaceService workspaces, TopicTreeService topics, WorkspaceFileService files,
+               ReferenceService references, ChatService chat, SettingsService settingsService,
+               ThemeManager themes, String modeLabel, WorkbenchState state) {
+        this.workspaces = workspaces;
+        this.topics = topics;
+        this.files = files;
+        this.references = references;
+        this.chat = chat;
+        this.settingsService = settingsService;
+        this.themeManager = themes;
+        this.modeLabel = modeLabel;
+        this.state = state;
+        tasks = new UiTasks(themes);
+        bench = new Workbench(this::page, this::title, this::locate, this::changed);
+        filesPanel = new WorkspaceFilesPanel(files, themes, this::openFile, this::editFile,
+                path -> bench.close(file(path)), path -> bench.open(file(path), true, true));
+        filesPanel.setCanDelete(path -> bench.pages().stream()
+                .filter(p -> p instanceof DocumentView d && d.path().equals(path)).allMatch(Workbench.Page::canClose));
+        sidebar = new Sidebar(tree, filesPanel, bench);
         initLayout();
         bindEvents();
-        loadInitialWorkspace();
+        start();
     }
 
     private void initLayout() {
-        workspaceSelector.setConverter(new StringConverter<>() {
-            @Override
-            public String toString(Workspace ws) {
-                return ws == null ? "" : ws.name();
-            }
-
-            @Override
-            public Workspace fromString(String s) {
-                return null;
-            }
+        selector.setConverter(new StringConverter<>() {
+            public String toString(Workspace ws) { return ws == null ? "" : ws.name(); }
+            public Workspace fromString(String s) { return null; }
         });
-        workspaceSelector.setPrefWidth(220);
-
-        HBox left = new HBox(8, new Label("工作区:"), workspaceSelector, btnNewWorkspace);
-        left.setAlignment(Pos.CENTER_LEFT);
-
+        selector.setPrefWidth(200);
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox header = new HBox(6, Icons.glyph("layers"), selector,
+                Icons.button("plus", "新建工作区", this::newWorkspace), spacer,
+                Icons.button("search", "快速打开 (Ctrl+P)", () -> WorkspaceKeys.quickOpen(this)),
+                Icons.button("settings", "模型及主题设置", this::openSettingsDialog));
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().add("top-bar");
         lblModeBadge.getStyleClass().add("mode-badge");
-        HBox right = new HBox(10, btnSettings);
-        right.setAlignment(Pos.CENTER_RIGHT);
-        HBox.setHgrow(left, Priority.ALWAYS);
-
-        HBox topBar = new HBox(12, left, right);
-        topBar.setPadding(new Insets(8, 12, 8, 12));
-        topBar.setAlignment(Pos.CENTER_LEFT);
-        topBar.getStyleClass().add("top-bar");
-
-        chatSplitPane.getItems().setAll(childChatView);
-        sidebar = new Sidebar(topicTreePanel, filesPanel, chatSplitPane);
-        setTop(topBar);
+        lblModeBadge.setMaxWidth(Double.MAX_VALUE);
+        updateModeBadge(settingsService.getSettings());
+        setTop(header);
         setCenter(sidebar);
         setBottom(lblModeBadge);
     }
 
     private void bindEvents() {
-        workspaceSelector.valueProperty().addListener((obs, oldWs, newWs) -> {
-            if (newWs != null && (oldWs == null || !oldWs.id().equals(newWs.id()))) {
-                openWorkspace(newWs, null);
+        selector.setOnAction(e -> {
+            if (!loading && selector.getValue() != null && !selector.getValue().equals(current)) {
+                switchTo(selector.getValue());
             }
         });
-        btnNewWorkspace.setOnAction(e -> promptNewWorkspace());
-        btnSettings.setOnAction(e -> openSettingsDialog());
-
-        topicTreePanel.setOnNodeSelected(this::displayNodeAndParent);
-        topicTreePanel.setOnCreateChild(this::promptCreateChildNode);
-        topicTreePanel.setOnToggleArchive(this::toggleArchiveNode);
-        topicTreePanel.setOnDeleteNode(this::confirmDeleteNode);
-
-        ChatView.ForkHandler forkHandler = this::handleForkRequest;
-        parentChatView.setForkHandler(forkHandler);
-        childChatView.setForkHandler(forkHandler);
-
-        ChatView.BranchSuggestionHandler suggestionHandler = this::handleAcceptSuggestion;
-        parentChatView.setSuggestionHandler(suggestionHandler);
-        childChatView.setSuggestionHandler(suggestionHandler);
-
-        parentChatView.setOnTurnFinishedCallback(filesPanel::refresh);
-        childChatView.setOnTurnFinishedCallback(filesPanel::refresh);
+        tree.setOnCreateChild(this::createChild);
+        tree.setOnDeleteNode(this::delete);
+        tree.setOnToggleArchive(this::archive);
+        autosave.setOnFinished(e -> save());
+        sidebar.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_RELEASED, e -> changed());
+        WorkspaceKeys.install(this);
     }
 
-    private void loadInitialWorkspace() {
-        Workspace current = workspaceService.openOrCreateDefaultWorkspace();
-        refreshWorkspaceList(current.id());
-        openWorkspace(current, null);
+    private void start() {
+        setDisable(true);
+        tasks.run(() -> {
+            workspaces.openOrCreateDefaultWorkspace();
+            return workspaces.listWorkspaces();
+        }, all -> {
+            selector.getItems().setAll(all);
+            switchTo(all.stream().filter(w -> w.id().equals(state.lastWorkspace())).findFirst().orElse(all.getFirst()));
+        }, this::loadFailed);
     }
 
-    private void refreshWorkspaceList(String selectedWorkspaceId) {
-        List<Workspace> all = workspaceService.listWorkspaces();
-        workspaceSelector.getItems().setAll(all);
-        for (Workspace ws : all) {
-            if (ws.id().equals(selectedWorkspaceId)) {
-                workspaceSelector.setValue(ws);
-                break;
-            }
-        }
+    private record SceneData(TopicNode root, List<TopicNode> nodes, Set<String> paths,
+                             WorkbenchState.Snapshot snapshot, Map<String, WorkbenchState.Draft> drafts) {}
+
+    private SceneData load(Workspace ws) {
+        var root = workspaces.getOrEnsureRootNode(ws);
+        var paths = files.listFiles(ws.id(), null, false).stream()
+                .map(WorkspaceFileService.WorkspaceFileEntry::relativePath).collect(Collectors.toSet());
+        return new SceneData(root, topics.listAllNodes(ws.id()), paths, state.load(ws.id()), state.drafts(ws.id()));
     }
 
-    private void openWorkspace(Workspace workspace, String selectNodeId) {
-        try {
-            this.currentWorkspace = workspace;
-            TopicNode root = workspaceService.getOrEnsureRootNode(workspace);
-            String targetId = selectNodeId != null ? selectNodeId : root.id();
-            filesPanel.showWorkspace(workspace.id());
-            refreshTree(targetId);
-        } catch (SprigException ex) {
-            showError("打开工作区失败", ex.getMessage());
-        }
-    }
-
-    private void handleAcceptSuggestion(BranchSuggestion suggestion) {
-        if (currentWorkspace == null || suggestion == null) {
+    private void switchTo(Workspace ws) {
+        if (!bench.canLeave()) {
+            selector.setValue(current);
             return;
         }
-        try {
-            TopicNode created = topicTreeService.createChildNode(
-                    currentWorkspace.id(), suggestion.parentNodeId(), suggestion.title());
-            filesPanel.refresh();
-            refreshTree(created.id());
-        } catch (SprigException ex) {
-            showError("采纳分支建议失败", ex.getMessage());
-        }
+        save();
+        loading = true;
+        setDisable(true);
+        tasks.run(() -> load(ws), data -> display(ws, data), this::loadFailed);
     }
 
-    private void refreshTree(String selectNodeId) {
-        if (currentWorkspace == null) {
-            return;
-        }
-        List<TopicNode> nodes = topicTreeService.listAllNodes(currentWorkspace.id());
-        this.nodeById = nodes.stream().collect(Collectors.toMap(TopicNode::id, n -> n));
-        topicTreePanel.setNodes(nodes, selectNodeId);
-        TopicNode selected = topicTreePanel.getSelectedNode();
-        displayNodeAndParent(selected);
+    private void loadFailed(Throwable error) {
+        selector.setValue(current);
+        loading = false;
+        setDisable(false);
+        tasks.error(error);
     }
 
-    private void displayNodeAndParent(TopicNode selected) {
-        if (currentWorkspace == null || selected == null) {
-            chatSplitPane.getItems().setAll(childChatView);
-            childChatView.showNode(null, null);
-            parentChatView.showNode(null, null);
-            return;
+    private void display(Workspace ws, SceneData data) {
+        bench.clear();
+        current = ws;
+        selector.setValue(ws);
+        drafts = new HashMap<>(data.drafts());
+        filesPanel.showWorkspace(ws.id());
+        setNodes(data.nodes());
+        var saved = data.snapshot();
+        sidebar.restore(saved == null || saved.shown(), saved == null ? 240 : saved.sidebarWidth());
+        if (saved != null) {
+            bench.layout.restore(saved.root(), saved.focus(), k -> ws.id().equals(k.workspace()) && k.id() != null
+                    && (k.file() ? data.paths().contains(k.id()) : nodes.containsKey(k.id())));
         }
-        TopicNode parent = selected.parentId() != null ? nodeById.get(selected.parentId()) : null;
-        if (parent != null) {
-            parentChatView.showNode(currentWorkspace.id(), parent);
-            childChatView.showNode(currentWorkspace.id(), selected);
-            if (chatSplitPane.getItems().size() != 2) {
-                chatSplitPane.getItems().setAll(parentChatView, childChatView);
-                chatSplitPane.setDividerPositions(0.45);
+        if (saved == null || (saved.root() != null && bench.layout.root.tabs.isEmpty()
+                && bench.layout.root.leaf() && saved.focus() != null)) {
+            bench.layout.open(topic(data.root().id()), true);
+        }
+        bench.rebuild();
+        loading = false;
+        setDisable(false);
+        changed();
+    }
+
+    private void setNodes(List<TopicNode> all) {
+        nodes.clear();
+        all.forEach(n -> nodes.put(n.id(), n));
+        drafts.keySet().retainAll(nodes.keySet());
+        tree.setNodes(all, null);
+        bench.closeWhere(k -> !k.file() && !nodes.containsKey(k.id()));
+        bench.closeWhere(k -> k.file() && k.id().startsWith("nodes/")
+                && !nodes.containsKey(k.id().split("/", 3)[1]));
+        bench.refreshTitles();
+        bench.pages().forEach(p -> {
+            if (p instanceof ChatView view) view.updateTopic();
+        });
+        locate(bench.layout.active.selected);
+    }
+
+    private void locate(ContentKey k) {
+        tree.select(k != null && !k.file() ? k.id() : null);
+        filesPanel.select(k != null && k.file() ? k.id() : null);
+    }
+
+    String workspace() { return current.id(); }
+    ContentKey topic(String id) { return new ContentKey(workspace(), false, id); }
+    ContentKey file(String path) { return new ContentKey(workspace(), true, path); }
+    String title(ContentKey key) {
+        if (key.file()) return key.id().substring(key.id().lastIndexOf('/') + 1);
+        TopicNode topic = nodes.get(key.id());
+        return topic == null ? key.id() : topic.title();
+    }
+
+    private Workbench.Page page(ContentKey key) {
+        if (key.file()) return new DocumentView(files, workspace(), key.id(), themeManager, renderer,
+                () -> bench.pin(key), filesPanel::refresh);
+        return new ChatView(this, key, drafts.computeIfAbsent(key.id(), ignored -> new WorkbenchState.Draft()));
+    }
+
+    void refreshFiles() {
+        filesPanel.refresh();
+        for (var page : bench.pages()) if (page instanceof DocumentView doc) doc.refresh();
+    }
+
+    private void openFile(String path, boolean permanent) { bench.open(file(path), permanent, false); }
+
+    private void editFile(String path) {
+        openFile(path, true);
+        if (bench.current() instanceof DocumentView doc) doc.edit();
+    }
+
+    private void navigate(String action, TopicNode node) {
+        switch (action) {
+            case "rename" -> prompt("重命名话题", node.title()).ifPresent(name ->
+                    modify(node, () -> topics.renameNode(node.workspaceId(), node.id(), name)));
+            case "reference" -> {
+                if (bench.current() instanceof ChatView chatView) chatView.reference(node);
             }
-        } else {
-            parentChatView.showNode(null, null);
-            childChatView.showNode(currentWorkspace.id(), selected);
-            if (chatSplitPane.getItems().size() != 1) {
-                chatSplitPane.getItems().setAll(childChatView);
-            }
+            default -> bench.open(topic(node.id()), !action.equals("preview"), action.equals("side"));
         }
     }
 
-    private void promptNewWorkspace() {
-        TextInputDialog dialog = new TextInputDialog();
-        dialog.setTitle("新建工作区");
-        dialog.setHeaderText("请输入新工作区名称");
-        dialog.setContentText("名称:");
+    private void newWorkspace() {
+        prompt("新建工作区", "").ifPresent(name -> tasks.run(() -> workspaces.createWorkspace(name), ws -> {
+            selector.getItems().add(0, ws);
+            switchTo(ws);
+        }));
+    }
+
+    Optional<String> prompt(String title, String value) {
+        TextInputDialog dialog = new TextInputDialog(value);
+        dialog.setTitle(title);
+        dialog.setHeaderText(title);
         themeManager.styleDialog(dialog);
-        dialog.showAndWait().ifPresent(name -> {
-            try {
-                Workspace created = workspaceService.createWorkspace(name);
-                refreshWorkspaceList(created.id());
-                openWorkspace(created, null);
-            } catch (SprigException ex) {
-                showError("新建工作区失败", ex.getMessage());
-            }
-        });
+        return dialog.showAndWait().filter(v -> !v.isBlank());
     }
 
-    private void promptCreateChildNode(TopicNode parent) {
-        if (currentWorkspace == null) {
-            return;
-        }
-        TextInputDialog dialog = new TextInputDialog("子话题");
-        dialog.setTitle("创建分支话题");
-        dialog.setHeaderText("在「" + parent.title() + "」下创建子话题");
-        dialog.setContentText("分支标题:");
+    void createChild(TopicNode parent) {
+        branchDialog("创建子话题", "子话题", (title, side) -> branch(parent.workspaceId(), null, side,
+                () -> new Created(topics.createChildNode(parent.workspaceId(), parent.id(), title), null)));
+    }
+
+    void branchDialog(String header, String value, java.util.function.BiConsumer<String, Boolean> done) {
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(header);
+        TextField name = new TextField(value);
+        CheckBox side = new CheckBox("在右侧分屏打开");
+        dialog.getDialogPane().setContent(new VBox(8, name, side));
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
         themeManager.styleDialog(dialog);
-        dialog.showAndWait().ifPresent(title -> {
-            try {
-                TopicNode created = topicTreeService.createChildNode(currentWorkspace.id(), parent.id(), title);
-                refreshTree(created.id());
-            } catch (SprigException ex) {
-                showError("创建分支失败", ex.getMessage());
-            }
+        if (dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) done.accept(name.getText(), side.isSelected());
+    }
+
+    record Created(TopicNode node, String prompt) {}
+
+    void branch(String ws, ContentKey source, boolean side, Supplier<Created> operation) {
+        if (source != null) bench.pin(source);
+        var target = source == null ? bench.layout.active : bench.layout.owner(source);
+        tasks.run(operation, result -> refreshNodes(ws, () -> {
+            if (bench.layout.groups().contains(target)) bench.layout.active = target;
+            bench.open(topic(result.node().id()), true, side);
+            if (result.prompt() != null && bench.current() instanceof ChatView view) view.send(result.prompt());
+        }));
+    }
+
+    void refreshNodes(String ws, Runnable after) {
+        tasks.run(() -> topics.listAllNodes(ws), all -> {
+            if (!workspace().equals(ws)) return;
+            setNodes(all);
+            refreshFiles();
+            after.run();
         });
     }
 
-    private void handleForkRequest(
-            String sourceNodeId,
-            String sourceUserMessageId,
-            String newTitle,
-            String newPrompt,
-            String intent) {
-        if (currentWorkspace == null) {
-            return;
-        }
-        try {
-            TopicNode forked = topicTreeService.forkFromUserMessage(
-                    currentWorkspace.id(), sourceNodeId, sourceUserMessageId, newTitle, intent);
-            refreshTree(forked.id());
-            if (newPrompt != null && !newPrompt.isBlank()) {
-                childChatView.sendExternalPrompt(newPrompt);
-            }
-        } catch (SprigException ex) {
-            showError("改写建枝失败", ex.getMessage());
-        }
-    }
-
-    private void toggleArchiveNode(TopicNode node) {
-        if (currentWorkspace == null) {
-            return;
-        }
-        try {
-            if (node.archived()) {
-                topicTreeService.unarchiveNode(currentWorkspace.id(), node.id());
-            } else {
-                topicTreeService.archiveSubtree(currentWorkspace.id(), node.id());
-            }
-            refreshTree(node.id());
-        } catch (SprigException ex) {
-            showError("更新归档状态失败", ex.getMessage());
-        }
-    }
-
-    private void confirmDeleteNode(TopicNode node) {
-        if (currentWorkspace == null) {
-            return;
-        }
-        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
-        confirm.setTitle("确认删除节点");
-        confirm.setHeaderText("确定删除「" + node.title() + "」及其所有子分支？");
-        confirm.setContentText("此操作将同时清理关联的物理目录、认知文件和对话历史，不可恢复。");
-        themeManager.styleDialog(confirm);
-        confirm.showAndWait().ifPresent(btn -> {
-            if (btn == ButtonType.OK) {
-                try {
-                    String fallbackId = node.parentId();
-                    topicTreeService.deleteSubtree(currentWorkspace.id(), node.id());
-                    refreshTree(fallbackId);
-                } catch (SprigException ex) {
-                    showError("删除节点失败", ex.getMessage());
-                }
-            }
+    private void modify(TopicNode node, Runnable action) {
+        tasks.run(() -> { action.run(); return topics.listAllNodes(node.workspaceId()); }, all -> {
+            if (!workspace().equals(node.workspaceId())) return;
+            setNodes(all);
+            refreshFiles();
         });
+    }
+
+    private void archive(TopicNode node) {
+        modify(node, () -> {
+            if (node.archived()) topics.unarchiveNode(node.workspaceId(), node.id());
+            else topics.archiveSubtree(node.workspaceId(), node.id());
+        });
+    }
+
+    private void delete(TopicNode node) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION, "将永久删除该话题及其子树、认知文件和对话历史。");
+        alert.setHeaderText("删除「" + node.title() + "」及所有子话题？");
+        themeManager.styleDialog(alert);
+        if (alert.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+        Set<String> removed = new HashSet<>();
+        removed.add(node.id());
+        ArrayDeque<String> pending = new ArrayDeque<>(removed);
+        while (!pending.isEmpty()) {
+            String parent = pending.removeFirst();
+            for (TopicNode child : nodes.values()) {
+                if (parent.equals(child.parentId()) && removed.add(child.id())) pending.add(child.id());
+            }
+        }
+        var affected = bench.pages().stream().filter(p -> p instanceof DocumentView d &&
+                removed.stream().anyMatch(id -> d.path().startsWith("nodes/" + id + "/"))).toList();
+        if (!affected.stream().allMatch(Workbench.Page::canClose)) return;
+        modify(node, () -> topics.deleteSubtree(node.workspaceId(), node.id()));
+    }
+
+    void changed() {
+        if (!loading && current != null) autosave.playFromStart();
+    }
+
+    private void save() {
+        if (loading || current == null) return;
+        autosave.stop();
+        String ws = workspace();
+        var layout = bench.layout;
+        var snapshot = new WorkbenchState.Snapshot(layout.root, layout.active.selected, sidebar.shown(), sidebar.savedWidth());
+        Runnable persist = state.capture(ws, snapshot, drafts);
+        if (getScene() == null || getScene().getWindow() == null) {
+            tasks.run(() -> { persist.run(); return true; }, ignored -> {});
+            return;
+        }
+        double width = getScene().getWindow().getWidth();
+        double height = getScene().getWindow().getHeight();
+        tasks.run(() -> { persist.run(); state.window(width, height, ws); return true; }, ignored -> {});
+    }
+
+    void stop() {
+        save();
+        loading = true;
+        bench.clear();
+        tasks.close();
     }
 
     private void openSettingsDialog() {
