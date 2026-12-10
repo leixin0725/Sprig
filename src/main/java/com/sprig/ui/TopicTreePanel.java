@@ -45,7 +45,7 @@ public final class TopicTreePanel extends BorderPane {
 
     private void initLayout() {
         Label title = new Label("话题树");
-        title.setStyle("-fx-font-weight: bold;");
+        title.getStyleClass().add("section-title");
 
         HBox actions = new HBox(4, btnNewChild, btnArchive, btnDelete);
         actions.setAlignment(Pos.CENTER_RIGHT);
@@ -54,6 +54,7 @@ public final class TopicTreePanel extends BorderPane {
         HBox.setHgrow(title, Priority.ALWAYS);
         header.setAlignment(Pos.CENTER_LEFT);
         header.setPadding(new Insets(8, 8, 6, 8));
+        header.getStyleClass().add("panel-header");
 
         treeView.setShowRoot(true);
         treeView.setCellFactory(tv -> new TreeCell<>() {

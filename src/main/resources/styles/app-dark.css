@@ -1,0 +1,156 @@
+/* Nessum 深色全窗口主题 */
+.root {
+    -fx-base: #2B2B2B;
+    -fx-background: #262626;
+    -fx-control-inner-background: #1E1E1E;
+    -fx-control-inner-background-alt: #232323;
+    -fx-text-background-color: #C2C0B6;
+    -fx-text-base-color: #C2C0B6;
+    -fx-text-inner-color: #C2C0B6;
+    -fx-accent: #85C7C0;
+    -fx-focus-color: #85C7C0;
+    -fx-faint-focus-color: rgba(133, 199, 192, 0.20);
+    -fx-selection-bar: #2F5E59;
+    -fx-selection-bar-non-focused: #353535;
+    -fx-font-family: "Inter", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+    -fx-background-color: #262626;
+}
+
+.top-bar {
+    -fx-background-color: #212121;
+    -fx-border-color: #3B3B3B;
+    -fx-border-width: 0 0 1 0;
+}
+
+.panel-header,
+.chat-header {
+    -fx-background-color: #212121;
+    -fx-border-color: #383838;
+    -fx-border-width: 0 0 1 0;
+}
+
+.chat-input-bar {
+    -fx-background-color: #212121;
+    -fx-border-color: #383838;
+    -fx-border-width: 1 0 0 0;
+}
+
+.section-title {
+    -fx-font-weight: bold;
+    -fx-text-fill: #FFE6B7;
+}
+
+.muted-label {
+    -fx-text-fill: #999999;
+}
+
+.mode-badge {
+    -fx-background-color: #2E2E2E;
+    -fx-text-fill: #FFE6B7;
+    -fx-padding: 3 8 3 8;
+    -fx-background-radius: 4;
+}
+
+.suggestion-card {
+    -fx-background-color: #212121;
+    -fx-border-color: #444444;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+}
+
+.split-pane {
+    -fx-background-color: #262626;
+    -fx-padding: 0;
+}
+
+.split-pane > .split-pane-divider {
+    -fx-background-color: #3B3B3B;
+    -fx-padding: 0 1 0 1;
+}
+
+.tree-view,
+.list-view {
+    -fx-background-color: #1F1F1F;
+    -fx-border-color: transparent;
+}
+
+.tree-cell,
+.list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: #C2C0B6;
+}
+
+.tree-cell:selected,
+.list-cell:selected {
+    -fx-background-color: #2F5E59;
+    -fx-text-fill: #FFE6B7;
+}
+
+.tree-cell:filled:hover,
+.list-cell:filled:hover {
+    -fx-background-color: #2D2D2D;
+}
+
+.tree-cell:filled:selected:hover,
+.list-cell:filled:selected:hover {
+    -fx-background-color: #2F5E59;
+    -fx-text-fill: #FFE6B7;
+}
+
+.button,
+.combo-box-base {
+    -fx-background-color: #2E2E2E;
+    -fx-border-color: #484848;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-text-fill: #C2C0B6;
+}
+
+.button:hover,
+.combo-box-base:hover {
+    -fx-background-color: #383838;
+}
+
+.combo-box-popup .list-view {
+    -fx-background-color: #262626;
+    -fx-border-color: #484848;
+}
+
+.primary-button {
+    -fx-background-color: #2F5E59;
+    -fx-border-color: #85C7C0;
+    -fx-text-fill: #FFE6B7;
+}
+
+.primary-button:hover {
+    -fx-background-color: #386F69;
+}
+
+.text-field,
+.password-field,
+.text-area,
+.text-area .content {
+    -fx-background-color: #1D1D1D;
+    -fx-text-fill: #C2C0B6;
+    -fx-prompt-text-fill: #787878;
+}
+
+.text-field,
+.password-field,
+.text-area {
+    -fx-border-color: #484848;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+}
+
+.dialog-pane {
+    -fx-background-color: #262626;
+}
+
+.dialog-pane > .header-panel {
+    -fx-background-color: #212121;
+}
+
+.dialog-pane > .header-panel .label {
+    -fx-text-fill: #FFE6B7;
+}

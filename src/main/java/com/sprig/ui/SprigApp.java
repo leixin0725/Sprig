@@ -27,14 +27,18 @@ public final class SprigApp extends Application {
         if (ctx == null) {
             throw new IllegalStateException("SprigContext must be configured before launching SprigApp");
         }
+        ThemeManager themeManager = new ThemeManager(ctx.settingsService().getSettings().theme());
         MainWindow root = new MainWindow(
                 ctx.workspaceService(),
                 ctx.topicTreeService(),
                 ctx.fileService(),
                 ctx.referenceService(),
                 ctx.chatService(),
+                ctx.settingsService(),
+                themeManager,
                 ctx.modeLabel());
         Scene scene = new Scene(root, 1240, 760);
+        themeManager.attachScene(scene);
         stage.setTitle("Sprig v0.1");
         stage.setMinWidth(780);
         stage.setMinHeight(520);

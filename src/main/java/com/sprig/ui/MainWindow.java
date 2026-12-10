@@ -2,10 +2,12 @@ package com.sprig.ui;
 
 import com.sprig.application.ChatService;
 import com.sprig.application.ReferenceService;
+import com.sprig.application.SettingsService;
 import com.sprig.application.SprigException;
 import com.sprig.application.TopicTreeService;
 import com.sprig.application.WorkspaceFileService;
 import com.sprig.application.WorkspaceService;
+import com.sprig.domain.AppSettings;
 import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.TopicNode;
 import com.sprig.domain.Workspace;
@@ -19,7 +21,6 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextInputDialog;
-import javafx.scene.control.ToggleButton;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -37,6 +38,9 @@ public final class MainWindow extends BorderPane {
 
     private final WorkspaceService workspaceService;
     private final TopicTreeService topicTreeService;
+    private final SettingsService settingsService;
+    private final ThemeManager themeManager;
+    private final String modeLabel;
     private final TopicTreePanel topicTreePanel = new TopicTreePanel();
     private final WorkspaceFilesPanel filesPanel;
     private final SplitPane leftSidebar = new SplitPane();
@@ -47,7 +51,7 @@ public final class MainWindow extends BorderPane {
 
     private final ComboBox<Workspace> workspaceSelector = new ComboBox<>();
     private final Button btnNewWorkspace = new Button("+ 新建工作区");
-    private final ToggleButton btnDarkTheme = new ToggleButton("深色主题");
+    private final Button btnSettings = new Button("⚙ 设置");
     private final Label lblModeBadge = new Label();
 
     private Workspace currentWorkspace;
@@ -59,10 +63,16 @@ public final class MainWindow extends BorderPane {
             WorkspaceFileService fileService,
             ReferenceService referenceService,
             ChatService chatService,
+            SettingsService settingsService,
+            ThemeManager themeManager,
             String modeLabel) {
         this.workspaceService = Objects.requireNonNull(workspaceService, "workspaceService must not be null");
         this.topicTreeService = Objects.requireNonNull(topicTreeService, "topicTreeService must not be null");
+        this.settingsService = Objects.requireNonNull(settingsService, "settingsService must not be null");
+        this.themeManager = Objects.requireNonNull(themeManager, "themeManager must not be null");
+        this.modeLabel = modeLabel == null ? "" : modeLabel;
         this.filesPanel = new WorkspaceFilesPanel(Objects.requireNonNull(fileService, "fileService must not be null"));
+        this.filesPanel.setThemeManager(this.themeManager);
         Objects.requireNonNull(referenceService, "referenceService must not be null");
         Objects.requireNonNull(chatService, "chatService must not be null");
         MarkdownRenderService renderService = new MarkdownRenderService();
@@ -70,7 +80,11 @@ public final class MainWindow extends BorderPane {
         this.childChatView = new ChatView(chatService, renderService);
         this.parentChatView.configureContextServices(referenceService, fileService, topicTreeService);
         this.childChatView.configureContextServices(referenceService, fileService, topicTreeService);
-        this.lblModeBadge.setText(modeLabel == null ? "" : modeLabel);
+        this.parentChatView.setThemeManager(this.themeManager);
+        this.childChatView.setThemeManager(this.themeManager);
+        this.themeManager.addMarkdownThemeListener(this.parentChatView::setTheme);
+        this.themeManager.addMarkdownThemeListener(this.childChatView::setTheme);
+        updateModeBadge(this.settingsService.getSettings());
         initLayout();
         bindEvents();
         loadInitialWorkspace();
@@ -93,14 +107,15 @@ public final class MainWindow extends BorderPane {
         HBox left = new HBox(8, new Label("工作区:"), workspaceSelector, btnNewWorkspace);
         left.setAlignment(Pos.CENTER_LEFT);
 
-        HBox right = new HBox(10, lblModeBadge, btnDarkTheme);
+        lblModeBadge.getStyleClass().add("mode-badge");
+        HBox right = new HBox(10, lblModeBadge, btnSettings);
         right.setAlignment(Pos.CENTER_RIGHT);
         HBox.setHgrow(left, Priority.ALWAYS);
 
         HBox topBar = new HBox(12, left, right);
         topBar.setPadding(new Insets(8, 12, 8, 12));
         topBar.setAlignment(Pos.CENTER_LEFT);
-        topBar.setStyle("-fx-border-color: rgba(128,128,128,0.25); -fx-border-width: 0 0 1 0;");
+        topBar.getStyleClass().add("top-bar");
 
         leftSidebar.setOrientation(Orientation.VERTICAL);
         leftSidebar.getItems().setAll(topicTreePanel, filesPanel);
@@ -121,15 +136,7 @@ public final class MainWindow extends BorderPane {
             }
         });
         btnNewWorkspace.setOnAction(e -> promptNewWorkspace());
-        btnDarkTheme.setOnAction(e -> {
-            boolean dark = btnDarkTheme.isSelected();
-            MarkdownRenderService.Theme targetTheme = dark
-                    ? MarkdownRenderService.Theme.DARK
-                    : MarkdownRenderService.Theme.LIGHT;
-            parentChatView.setTheme(targetTheme);
-            childChatView.setTheme(targetTheme);
-            btnDarkTheme.setText(dark ? "浅色主题" : "深色主题");
-        });
+        btnSettings.setOnAction(e -> openSettingsDialog());
 
         topicTreePanel.setOnNodeSelected(this::displayNodeAndParent);
         topicTreePanel.setOnCreateChild(this::promptCreateChildNode);
@@ -231,6 +238,7 @@ public final class MainWindow extends BorderPane {
         dialog.setTitle("新建工作区");
         dialog.setHeaderText("请输入新工作区名称");
         dialog.setContentText("名称:");
+        themeManager.styleDialog(dialog);
         dialog.showAndWait().ifPresent(name -> {
             try {
                 Workspace created = workspaceService.createWorkspace(name);
@@ -250,6 +258,7 @@ public final class MainWindow extends BorderPane {
         dialog.setTitle("创建分支话题");
         dialog.setHeaderText("在「" + parent.title() + "」下创建子话题");
         dialog.setContentText("分支标题:");
+        themeManager.styleDialog(dialog);
         dialog.showAndWait().ifPresent(title -> {
             try {
                 TopicNode created = topicTreeService.createChildNode(currentWorkspace.id(), parent.id(), title);
@@ -305,6 +314,7 @@ public final class MainWindow extends BorderPane {
         confirm.setTitle("确认删除节点");
         confirm.setHeaderText("确定删除「" + node.title() + "」及其所有子分支？");
         confirm.setContentText("此操作将同时清理关联的物理目录、认知文件和对话历史，不可恢复。");
+        themeManager.styleDialog(confirm);
         confirm.showAndWait().ifPresent(btn -> {
             if (btn == ButtonType.OK) {
                 try {
@@ -318,11 +328,34 @@ public final class MainWindow extends BorderPane {
         });
     }
 
-    private static void showError(String title, String message) {
+    private void openSettingsDialog() {
+        SettingsDialog dialog = new SettingsDialog(settingsService.getSettings(), themeManager);
+        dialog.showAndWait().ifPresent(updated -> {
+            try {
+                settingsService.updateSettings(updated);
+                themeManager.setTheme(updated.theme());
+                updateModeBadge(updated);
+            } catch (SprigException ex) {
+                showError("保存设置失败", ex.getMessage());
+            }
+        });
+    }
+
+    private void updateModeBadge(AppSettings settings) {
+        if (settings == null || modeLabel.contains("预览")) {
+            lblModeBadge.setText(modeLabel);
+            return;
+        }
+        lblModeBadge.setText(modeLabel + " · " + settings.provider().displayName()
+                + " (" + settings.effectiveModelId() + ")");
+    }
+
+    private void showError(String title, String message) {
         Alert alert = new Alert(Alert.AlertType.ERROR);
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);
+        themeManager.styleDialog(alert);
         alert.showAndWait();
     }
 }

@@ -110,6 +110,12 @@ public final class DatabaseManager {
                         FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE CASCADE
                     );
                     """);
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS app_settings (
+                        key TEXT PRIMARY KEY NOT NULL,
+                        value TEXT NOT NULL
+                    );
+                    """);
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_nodes_workspace ON nodes(workspace_id);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_messages_node_seq ON chat_messages(node_id, seq);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_requests_node_status ON chat_requests(node_id, status);");

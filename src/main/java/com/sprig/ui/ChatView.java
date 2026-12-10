@@ -85,6 +85,7 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
     private ReferenceService referenceService;
     private WorkspaceFileService fileService;
     private TopicTreeService topicTreeService;
+    private ThemeManager themeManager;
     private ForkHandler forkHandler;
     private BranchSuggestionHandler suggestionHandler;
     private Runnable onTurnFinishedCallback = () -> {
@@ -104,8 +105,9 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
     }
 
     private void initLayout() {
-        lblTitle.setStyle("-fx-font-weight: bold; -fx-font-size: 14px;");
-        lblStatus.setStyle("-fx-opacity: 0.8;");
+        lblTitle.getStyleClass().add("section-title");
+        lblTitle.setStyle("-fx-font-size: 14px;");
+        lblStatus.getStyleClass().add("muted-label");
         btnRetry.setDisable(true);
         btnCancel.setDisable(true);
 
@@ -117,6 +119,7 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
         HBox topBar = new HBox(10, header, headerActions);
         topBar.setPadding(new Insets(8, 12, 8, 12));
         topBar.setAlignment(Pos.CENTER_LEFT);
+        topBar.getStyleClass().add("chat-header");
 
         WebEngine engine = webView.getEngine();
         engine.setJavaScriptEnabled(false);
@@ -133,6 +136,7 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
 
         VBox inputButtons = new VBox(6, btnSend, btnCancel);
         inputButtons.setAlignment(Pos.BOTTOM_RIGHT);
+        btnSend.getStyleClass().add("primary-button");
         btnSend.setMaxWidth(Double.MAX_VALUE);
         btnCancel.setMaxWidth(Double.MAX_VALUE);
 
@@ -144,6 +148,7 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
         suggestionsBox.setVisible(false);
         suggestionsBox.setManaged(false);
         VBox bottomContainer = new VBox(suggestionsBox, bottomBar);
+        bottomContainer.getStyleClass().add("chat-input-bar");
 
         setTop(topBar);
         setCenter(webView);
@@ -222,6 +227,10 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
         clearSuggestions();
         reloadMessagesFromDb();
         txtPrompt.requestFocus();
+    }
+
+    public void setThemeManager(ThemeManager themeManager) {
+        this.themeManager = themeManager;
     }
 
     public void setTheme(MarkdownRenderService.Theme theme) {
@@ -388,7 +397,7 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
             HBox row = new HBox(8, lbl, btnAccept, btnIgnore);
             row.setAlignment(Pos.CENTER_LEFT);
             row.setPadding(new Insets(6, 10, 6, 10));
-            row.setStyle("-fx-background-color: rgba(128,128,128,0.12); -fx-background-radius: 4;");
+            row.getStyleClass().add("suggestion-card");
             btnAccept.setOnAction(e -> {
                 suggestionsBox.getChildren().remove(row);
                 if (suggestionsBox.getChildren().isEmpty()) {
@@ -475,6 +484,9 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
         dialog.setTitle("上下文引用管理: " + currentNode.title());
         dialog.setHeaderText("固定引用持续作用于本节点；临时引用仅作用于下一次发送");
         dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+        if (themeManager != null) {
+            themeManager.styleDialog(dialog);
+        }
 
         ListView<String> pinnedList = new ListView<>();
         ListView<String> tempList = new ListView<>();
@@ -612,6 +624,9 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
         dialog.setTitle("请求与用量检查");
         dialog.setHeaderText("最近一次请求上下文来源与工具调用记录");
         dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+        if (themeManager != null) {
+            themeManager.styleDialog(dialog);
+        }
         TextArea area = new TextArea(sb.toString());
         area.setEditable(false);
         area.setWrapText(true);
@@ -635,6 +650,9 @@ public final class ChatView extends BorderPane implements ChatStreamListener {
         dialog.setTitle("从历史消息改写建枝");
         dialog.setHeaderText("选择要改写的历史用户提问，原分支记录将完整保留");
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        if (themeManager != null) {
+            themeManager.styleDialog(dialog);
+        }
 
         ComboBox<ChatMessage> msgPicker = new ComboBox<>();
         msgPicker.getItems().setAll(userMessages);

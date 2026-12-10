@@ -36,6 +36,7 @@ public final class WorkspaceFilesPanel extends BorderPane {
     private final Button btnDelete = new Button("删除");
 
     private String currentWorkspaceId;
+    private ThemeManager themeManager;
 
     public WorkspaceFilesPanel(WorkspaceFileService fileService) {
         this.fileService = Objects.requireNonNull(fileService, "fileService must not be null");
@@ -43,9 +44,13 @@ public final class WorkspaceFilesPanel extends BorderPane {
         bindEvents();
     }
 
+    public void setThemeManager(ThemeManager themeManager) {
+        this.themeManager = themeManager;
+    }
+
     private void initLayout() {
         Label title = new Label("工作区文件");
-        title.setStyle("-fx-font-weight: bold;");
+        title.getStyleClass().add("section-title");
 
         HBox actions = new HBox(4, btnImport, btnPasteNew, btnEdit, btnDelete);
         actions.setAlignment(Pos.CENTER_RIGHT);
@@ -54,6 +59,7 @@ public final class WorkspaceFilesPanel extends BorderPane {
         HBox.setHgrow(title, Priority.ALWAYS);
         header.setAlignment(Pos.CENTER_LEFT);
         header.setPadding(new Insets(6, 8, 6, 8));
+        header.getStyleClass().add("panel-header");
 
         listView.setCellFactory(lv -> new ListCell<>() {
             @Override
@@ -141,6 +147,9 @@ public final class WorkspaceFilesPanel extends BorderPane {
         dialog.setTitle("粘贴文本形成资料");
         dialog.setHeaderText("将在工作区 files/ 目录下创建 UTF-8 文件");
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        if (themeManager != null) {
+            themeManager.styleDialog(dialog);
+        }
 
         TextField txtName = new TextField("notes.md");
         TextArea txtContent = new TextArea();
@@ -181,6 +190,9 @@ public final class WorkspaceFilesPanel extends BorderPane {
         dialog.setTitle("编辑文件: " + entry.relativePath());
         dialog.setHeaderText(entry.cognitionFile() ? "节点认知文件（支持自由格式 Markdown，不可单独删除）" : entry.relativePath());
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        if (themeManager != null) {
+            themeManager.styleDialog(dialog);
+        }
 
         TextArea editor = new TextArea(content);
         editor.setWrapText(true);
@@ -221,11 +233,14 @@ public final class WorkspaceFilesPanel extends BorderPane {
         btnDelete.setDisable(selected == null || selected.cognitionFile());
     }
 
-    private static void showError(String title, String message) {
+    private void showError(String title, String message) {
         Alert alert = new Alert(Alert.AlertType.ERROR);
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);
+        if (themeManager != null) {
+            themeManager.styleDialog(alert);
+        }
         alert.showAndWait();
     }
 }

@@ -2,9 +2,12 @@ package com.sprig.model;
 
 import com.sprig.application.ModelClient;
 import com.sprig.application.ToolExecutorPort;
+import com.sprig.domain.AppSettings;
+import com.sprig.domain.AppTheme;
 import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.MessageRole;
+import com.sprig.domain.ModelProviderPreset;
 import com.sprig.domain.RequestStatus;
 import com.sprig.domain.ToolCallSummary;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
@@ -34,6 +37,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * 基于 LangChain4j OpenAI 兼容协议的模型流式客户端，支持受限多轮工具调用。
@@ -45,18 +49,34 @@ public final class LangChain4jModelClient implements ModelClient {
     public static final int MAX_TOOL_ROUNDS = 6;
     public static final Duration MAX_TURN_DURATION = Duration.ofSeconds(90);
 
-    private final String baseUrl;
-    private final String modelId;
+    private final Supplier<AppSettings> settingsSupplier;
     private final Duration timeout;
     private final StreamingChatModel explicitModel;
 
     public LangChain4jModelClient() {
-        this(DEFAULT_BASE_URL, DEFAULT_MODEL_ID, Duration.ofSeconds(60), null);
+        this(AppSettings::defaults, Duration.ofSeconds(60), null);
+    }
+
+    public LangChain4jModelClient(Supplier<AppSettings> settingsSupplier) {
+        this(settingsSupplier, Duration.ofSeconds(60), null);
     }
 
     public LangChain4jModelClient(String baseUrl, String modelId, Duration timeout, StreamingChatModel explicitModel) {
-        this.baseUrl = Objects.requireNonNull(baseUrl, "baseUrl must not be null");
-        this.modelId = Objects.requireNonNull(modelId, "modelId must not be null");
+        this(() -> new AppSettings(
+                        ModelProviderPreset.DEEPSEEK,
+                        Objects.requireNonNull(baseUrl, "baseUrl must not be null"),
+                        Objects.requireNonNull(modelId, "modelId must not be null"),
+                        "",
+                        AppTheme.LIGHT),
+                timeout,
+                explicitModel);
+    }
+
+    public LangChain4jModelClient(
+            Supplier<AppSettings> settingsSupplier,
+            Duration timeout,
+            StreamingChatModel explicitModel) {
+        this.settingsSupplier = Objects.requireNonNull(settingsSupplier, "settingsSupplier must not be null");
         this.timeout = Objects.requireNonNull(timeout, "timeout must not be null");
         this.explicitModel = explicitModel;
     }
@@ -69,7 +89,7 @@ public final class LangChain4jModelClient implements ModelClient {
             Consumer<ModelTerminal> onTerminal) {
         StreamingChatModel model;
         try {
-            model = explicitModel != null ? explicitModel : createModelFromEnv();
+            model = explicitModel != null ? explicitModel : createModelFromSettings();
         } catch (RuntimeException ex) {
             onTerminal.accept(new ModelTerminal(RequestStatus.FAILED, "", ex.getMessage()));
             return () -> {
@@ -340,18 +360,24 @@ public final class LangChain4jModelClient implements ModelClient {
         return sdkMessages;
     }
 
-    private StreamingChatModel createModelFromEnv() {
-        String apiKey = System.getenv("DEEPSEEK_API_KEY");
-        if (apiKey == null || apiKey.isBlank()) {
-            throw new IllegalStateException("未检测到环境变量 DEEPSEEK_API_KEY，请配置后重试（或使用预览入口进行离线体验）");
+    private StreamingChatModel createModelFromSettings() {
+        AppSettings settings = Objects.requireNonNullElseGet(settingsSupplier.get(), AppSettings::defaults);
+        String apiKey = settings.effectiveApiKey();
+        if (apiKey.isBlank()) {
+            throw new IllegalStateException("未检测到 API Key，请点击顶部「设置」配置模型提供商与 API Key（或使用预览入口进行离线体验）");
         }
-        return OpenAiStreamingChatModel.builder()
-                .baseUrl(baseUrl)
-                .apiKey(apiKey.trim())
-                .modelName(modelId)
-                .timeout(timeout)
-                .customParameters(Map.of("thinking", Map.of("type", "disabled")))
-                .build();
+        String effectiveBaseUrl = settings.effectiveBaseUrl();
+        String effectiveModelId = settings.effectiveModelId();
+        var builder = OpenAiStreamingChatModel.builder()
+                .baseUrl(effectiveBaseUrl)
+                .apiKey(apiKey)
+                .modelName(effectiveModelId)
+                .timeout(timeout);
+        if (settings.provider() == ModelProviderPreset.DEEPSEEK
+                && !"deepseek-reasoner".equalsIgnoreCase(effectiveModelId)) {
+            builder.customParameters(Map.of("thinking", Map.of("type", "disabled")));
+        }
+        return builder.build();
     }
 
     private static void bindHandle(

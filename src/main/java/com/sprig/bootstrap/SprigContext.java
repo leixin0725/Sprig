@@ -7,6 +7,8 @@ import com.sprig.application.ModelClient;
 import com.sprig.application.NodeRepository;
 import com.sprig.application.ReferenceRepository;
 import com.sprig.application.ReferenceService;
+import com.sprig.application.SettingsRepository;
+import com.sprig.application.SettingsService;
 import com.sprig.application.TopicTreeService;
 import com.sprig.application.WorkspaceFileService;
 import com.sprig.application.WorkspaceRepository;
@@ -20,11 +22,13 @@ import com.sprig.persistence.NioWorkspaceStorage;
 import com.sprig.persistence.SqliteMessageRepository;
 import com.sprig.persistence.SqliteNodeRepository;
 import com.sprig.persistence.SqliteReferenceRepository;
+import com.sprig.persistence.SqliteSettingsRepository;
 import com.sprig.persistence.SqliteWorkspaceRepository;
 import com.sprig.tools.AgentToolRegistry;
 
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * 显式构造器装配容器，分别支持正式运行与离线预览。
@@ -37,6 +41,7 @@ public final class SprigContext implements AutoCloseable {
     private final WorkspaceSearchService searchService;
     private final ReferenceService referenceService;
     private final ChatService chatService;
+    private final SettingsService settingsService;
     private final String modeLabel;
 
     private SprigContext(
@@ -46,6 +51,7 @@ public final class SprigContext implements AutoCloseable {
             WorkspaceSearchService searchService,
             ReferenceService referenceService,
             ChatService chatService,
+            SettingsService settingsService,
             String modeLabel) {
         this.workspaceService = Objects.requireNonNull(workspaceService);
         this.topicTreeService = Objects.requireNonNull(topicTreeService);
@@ -53,20 +59,31 @@ public final class SprigContext implements AutoCloseable {
         this.searchService = Objects.requireNonNull(searchService);
         this.referenceService = Objects.requireNonNull(referenceService);
         this.chatService = Objects.requireNonNull(chatService);
+        this.settingsService = Objects.requireNonNull(settingsService);
         this.modeLabel = modeLabel;
     }
 
     public static SprigContext createProduction(Path dataDir) {
-        return create(dataDir, new LangChain4jModelClient(), "正式模式 (DeepSeek)");
+        return create(
+                dataDir,
+                settingsService -> new LangChain4jModelClient(settingsService::getSettings),
+                "正式模式");
     }
 
     public static SprigContext createPreview(Path tempDataDir) {
-        return create(tempDataDir, new FakeModelClient(), "离线预览 (假模型)");
+        return create(tempDataDir, ignored -> new FakeModelClient(), "离线预览 (假模型)");
     }
 
-    private static SprigContext create(Path dataDir, ModelClient modelClient, String modeLabel) {
+    private static SprigContext create(
+            Path dataDir,
+            Function<SettingsService, ModelClient> modelClientFactory,
+            String modeLabel) {
         DatabaseManager db = new DatabaseManager(dataDir.resolve("sprig.db"));
         db.initializeSchema();
+
+        SettingsRepository settingsRepo = new SqliteSettingsRepository(db);
+        SettingsService settingsService = new SettingsService(settingsRepo);
+        ModelClient modelClient = modelClientFactory.apply(settingsService);
 
         WorkspaceRepository wsRepo = new SqliteWorkspaceRepository(db);
         NodeRepository nodeRepo = new SqliteNodeRepository(db);
@@ -85,7 +102,14 @@ public final class SprigContext implements AutoCloseable {
         ChatService chatService = new ChatService(msgRepo, wsRepo, modelClient, toolRegistry, contextAssemblyService);
         TopicTreeService topicTreeService = new TopicTreeService(wsRepo, nodeRepo, msgRepo, storage, chatService);
         return new SprigContext(
-                workspaceService, topicTreeService, fileService, searchService, referenceService, chatService, modeLabel);
+                workspaceService,
+                topicTreeService,
+                fileService,
+                searchService,
+                referenceService,
+                chatService,
+                settingsService,
+                modeLabel);
     }
 
     public WorkspaceService workspaceService() {
@@ -110,6 +134,10 @@ public final class SprigContext implements AutoCloseable {
 
     public ChatService chatService() {
         return chatService;
+    }
+
+    public SettingsService settingsService() {
+        return settingsService;
     }
 
     public String modeLabel() {
