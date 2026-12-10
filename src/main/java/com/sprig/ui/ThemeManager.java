@@ -50,6 +50,10 @@ public final class ThemeManager {
         listener.accept(currentMarkdownTheme());
     }
 
+    public void removeMarkdownThemeListener(Consumer<MarkdownRenderService.Theme> listener) {
+        markdownThemeListeners.remove(listener);
+    }
+
     public void setTheme(AppTheme theme) {
         AppTheme target = theme == null ? AppTheme.LIGHT : theme;
         this.currentTheme = target;

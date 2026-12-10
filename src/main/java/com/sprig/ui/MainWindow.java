@@ -43,11 +43,11 @@ public final class MainWindow extends BorderPane {
     private final String modeLabel;
     private final TopicTreePanel topicTreePanel = new TopicTreePanel();
     private final WorkspaceFilesPanel filesPanel;
-    private final SplitPane leftSidebar = new SplitPane();
+
     private final ChatView parentChatView;
     private final ChatView childChatView;
     private final SplitPane chatSplitPane = new SplitPane();
-    private final SplitPane mainSplitPane = new SplitPane();
+    private Sidebar sidebar;
 
     private final ComboBox<Workspace> workspaceSelector = new ComboBox<>();
     private final Button btnNewWorkspace = new Button("+ 新建工作区");
@@ -108,7 +108,7 @@ public final class MainWindow extends BorderPane {
         left.setAlignment(Pos.CENTER_LEFT);
 
         lblModeBadge.getStyleClass().add("mode-badge");
-        HBox right = new HBox(10, lblModeBadge, btnSettings);
+        HBox right = new HBox(10, btnSettings);
         right.setAlignment(Pos.CENTER_RIGHT);
         HBox.setHgrow(left, Priority.ALWAYS);
 
@@ -117,16 +117,11 @@ public final class MainWindow extends BorderPane {
         topBar.setAlignment(Pos.CENTER_LEFT);
         topBar.getStyleClass().add("top-bar");
 
-        leftSidebar.setOrientation(Orientation.VERTICAL);
-        leftSidebar.getItems().setAll(topicTreePanel, filesPanel);
-        leftSidebar.setDividerPositions(0.52);
-
         chatSplitPane.getItems().setAll(childChatView);
-        mainSplitPane.getItems().setAll(leftSidebar, chatSplitPane);
-        mainSplitPane.setDividerPositions(0.24);
-
+        sidebar = new Sidebar(topicTreePanel, filesPanel, chatSplitPane);
         setTop(topBar);
-        setCenter(mainSplitPane);
+        setCenter(sidebar);
+        setBottom(lblModeBadge);
     }
 
     private void bindEvents() {
