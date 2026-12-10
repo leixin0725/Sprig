@@ -29,7 +29,7 @@ flowchart TB
 | `persistence` | SQLite 建表与仓储实现、工作区与节点物理目录及 `cognition.md` 初始化 | [src/main/java/com/sprig/persistence](src/main/java/com/sprig/persistence) |
 | `model` | LangChain4j 流式适配、受限多轮工具循环、DeepSeek 配置及离线假模型 | [src/main/java/com/sprig/model](src/main/java/com/sprig/model) |
 | `tools` | 7 个工作区只读/写入/检索/分支建议工具注册与参数边界校验 | [AgentToolRegistry.java](src/main/java/com/sprig/tools/AgentToolRegistry.java) |
-| `ui` | 主窗口、话题树、文件浏览编辑面板、可复用对话栏（单栏/父子双栏）与安全 Markdown 渲染 | [src/main/java/com/sprig/ui](src/main/java/com/sprig/ui) |
+| `ui` | 主窗口、设置弹窗、全窗口深浅主题管理器、话题树、文件浏览编辑面板、可复用对话栏与 Markdown 渲染 | [src/main/java/com/sprig/ui](src/main/java/com/sprig/ui) |
 | `bootstrap` | 显式构造器装配与双启动入口（正式入口 / 离线预览入口） | [SprigContext.java](src/main/java/com/sprig/bootstrap/SprigContext.java) |
 
 ## 代码结构与依赖约束
@@ -75,11 +75,11 @@ Sprig/
 - **引用与上下文构建**（[ReferenceService.java](src/main/java/com/sprig/application/ReferenceService.java)、[ContextAssemblyService.java](src/main/java/com/sprig/application/ContextAssemblyService.java)）：支持节点固定引用与单次临时引用，按预算（`12000` 字符）与短文件阈值（`2500` 字符）混合加载，执行来源去重并生成 [RequestInspection](src/main/java/com/sprig/domain/RequestInspection.java)。
 
 ### `model` 与 `tools`
-- **受限工具循环**（[LangChain4jModelClient.java](src/main/java/com/sprig/model/LangChain4jModelClient.java)）：默认对接 DeepSeek（`https://api.deepseek.com`，`deepseek-chat`，`thinking.type=disabled`），从环境变量 `DEEPSEEK_API_KEY` 读取密钥；单轮最多 `6` 次工具迭代、总超时 `90s`。
+- **多提供商模型适配与受限工具循环**（[LangChain4jModelClient.java](src/main/java/com/sprig/model/LangChain4jModelClient.java)）：通过 [SettingsService.java](src/main/java/com/sprig/application/SettingsService.java) 实时读取 SQLite 中保存的模型提供商（支持 DeepSeek、OpenAI、通义千问及自定义 OpenAI 兼容端点）、Base URL、模型名与 API Key（留空时回退环境变量），单轮最多 `6` 次工具迭代、总超时 `90s`。
 - **工具集**（[AgentToolRegistry.java](src/main/java/com/sprig/tools/AgentToolRegistry.java)）：提供 `list_workspace_files`、`read_workspace_file`、`write_workspace_file`、`delete_workspace_file`、`search_workspace`、`read_node_messages` 与 `propose_branch`（结果截断上限 `6000` 字符）。
 
 ### `ui`
-- **工作台交互**（[MainWindow.java](src/main/java/com/sprig/ui/MainWindow.java)、[ChatView.java](src/main/java/com/sprig/ui/ChatView.java)）：左侧为话题树与工作区文件垂直分栏，右侧在根节点时显示单栏、在非根节点时并排显示直接父节点与当前节点双栏；每栏保留独立草稿与在途状态，提供引用管理、改写建枝、分支建议采纳/忽略、原文复制、AAEL/Nessum 双主题切换及请求用量检查弹窗。
+- **工作台与全窗口主题**（[MainWindow.java](src/main/java/com/sprig/ui/MainWindow.java)、[SettingsDialog.java](src/main/java/com/sprig/ui/SettingsDialog.java)、[ThemeManager.java](src/main/java/com/sprig/ui/ThemeManager.java)、[ChatView.java](src/main/java/com/sprig/ui/ChatView.java)）：左侧为话题树与工作区文件垂直分栏，右侧在根节点时显示单栏、在非根节点时并排显示直接父节点与当前节点双栏；顶部设置入口可配置模型提供商、API Key 与 AAEL / Nessum 全窗口深浅主题（覆盖主窗口、全部弹窗与对话内容）。
 
 ## 典型简例：跨节点取材与改写建枝
 
@@ -102,10 +102,11 @@ Sprig/
   ```powershell
   .\mvnw.cmd javafx:run "-Djavafx.mainClass=com.sprig.bootstrap.PreviewLauncher"
   ```
-- **打包与生成 Windows 应用镜像**：
+- **打包与生成 Windows 应用镜像**（每次修改代码或资源后均须执行）：
   ```powershell
   .\mvnw.cmd package -DskipTests
-  Copy-Item target\sprig-0.1.0-SNAPSHOT.jar target\jpackage-input\
+  Copy-Item target\sprig-0.1.0-SNAPSHOT.jar target\jpackage-input\ -Force
+  if (Test-Path target\dist\Sprig) { Remove-Item -Recurse -Force target\dist\Sprig }
   & "$env:JAVA_HOME\bin\jpackage.exe" --type app-image --name Sprig --app-version 0.1.0 --input target\jpackage-input --main-jar sprig-0.1.0-SNAPSHOT.jar --main-class com.sprig.bootstrap.SprigLauncher --dest target\dist
   ```
 
