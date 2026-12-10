@@ -26,3 +26,7 @@
 ## D05 · 受限局部 WebView 排版与原生交互
 - **决策**：树导航、双栏输入、引用与文件编辑使用 JavaFX 原生控件；对话排版复用 `commonmark-java`（GFM 表格）+ 局部 `WebView`（[MarkdownRenderService.java](src/main/java/com/sprig/ui/MarkdownRenderService.java)），内置 AAEL 浅色与 Nessum 深色 CSS。
 - **安全约束**：开启 `escapeHtml(true)` 与 `sanitizeUrls(true)`，禁用 WebView JavaScript、限制外部导航与远程资源加载。
+
+## D06 · 统一使用 Lucide 图标
+- **决策**：本项目内的图标统一采用 Lucide。
+- **约束**：界面新增或调整图标时统一使用 Lucide 图标，避免混用其他图标集以保持视觉风格一致。
