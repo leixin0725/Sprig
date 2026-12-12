@@ -71,7 +71,7 @@ Sprig/
 ## 核心模块详解
 
 ### `application` 与 `domain`
-- **工作区与话题树**（[WorkspaceService.java](src/main/java/com/sprig/application/WorkspaceService.java)、[TopicTreeService.java](src/main/java/com/sprig/application/TopicTreeService.java)）：创建工作区及根节点，支持手动建子节点、从历史用户消息改写建枝（仅复制分叉点前历史，保留原对话与父认知）、子树归档/恢复（退出 `listActiveNodes` 与常规检索）及级联删除。
+- **工作区与话题树**（[WorkspaceService.java](src/main/java/com/sprig/application/WorkspaceService.java)、[TopicTreeService.java](src/main/java/com/sprig/application/TopicTreeService.java)）：工作区选择器旁可新建、编辑名称或删除当前工作区。重命名保留目录和话题，文件仍在文件面板编辑。删除前须结束进行中的对话并确认，随后级联删除话题、对话和工作区目录。删除最后一个工作区时自动创建默认工作区。话题树支持手动建子节点、从历史用户消息改写建枝（仅复制分叉点前历史，保留原对话与父认知）、子树归档/恢复（退出 `listActiveNodes` 与常规检索）及级联删除。
 - **对话与请求状态机**（[ChatService.java](src/main/java/com/sprig/application/ChatService.java)）：发送前先落库用户输入与 `PENDING` 占位，按 `(workspaceId, nodeId, requestId)` 绑定后台流式回调，同节点防重入、多节点可并行；支持取消与不重复用户消息的手动重试。
 - **共享文件与中文检索**（[WorkspaceFileService.java](src/main/java/com/sprig/application/WorkspaceFileService.java)、[WorkspaceSearchService.java](src/main/java/com/sprig/application/WorkspaceSearchService.java)）：统一处理 `files/` 与 `nodes/<nodeId>/` 下 UTF-8 `.txt`/`.md` 文件，实施真实路径越界校验、单文件写锁、乐观时间戳冲突检测与 `cognition.md` 删除保护；检索通过 SQLite `instr` 与按需文本扫描匹配中文短词并排除归档节点。
 - **引用与上下文构建**（[ReferenceService.java](src/main/java/com/sprig/application/ReferenceService.java)、[ContextAssemblyService.java](src/main/java/com/sprig/application/ContextAssemblyService.java)）：支持话题、文件和单条消息的固定或单次临时引用，按预算（`12000` 字符）与短文件阈值（`2500` 字符）混合加载，执行来源去重并生成 [RequestInspection](src/main/java/com/sprig/domain/RequestInspection.java)。
@@ -81,6 +81,12 @@ Sprig/
 - **工具集**（[AgentToolRegistry.java](src/main/java/com/sprig/tools/AgentToolRegistry.java)）：提供 `list_workspace_files`、`read_workspace_file`、`write_workspace_file`、`delete_workspace_file`、`search_workspace`、`read_node_messages` 与 `propose_branch`（结果截断上限 `6000` 字符）。
 
 ### `ui`
+
+输入框下方的[用量状态栏](src/main/java/com/sprig/ui/UsageBar.java)支持悬停查看三个区域。
+
+- **节点与工作区**分别累计输入和输出 Token、模型调用及工具执行次数。缓存命中率按提供明细的输入总量加权。节点浮层还显示最近一轮统计。SQLite 自升级后逐次记录，重试单独计量，归档或删除节点保留工作区消耗，删除工作区时一并清除。
+- **上下文窗口**显示当前节点最近一次有实测输入的调用占比，工具循环只取最后一次实测值。分项按请求各部分文本长度估算，以 `~` 标识。草稿不参与计算。
+- **模型设置**中的上下文窗口可手动填写正整数 Token 数，留空按提供商和模型名识别。未知容量仅显示实测输入，未上报的用量显示 `—`。此设置不改变上下文拼装预算。
 
 - [MainWindow](src/main/java/com/sprig/ui/MainWindow.java) 协调工作区、混合侧栏和导航。[WorkbenchLayout](src/main/java/com/sprig/ui/WorkbenchLayout.java) 保存递归分屏、各组标签与焦点。[Workbench](src/main/java/com/sprig/ui/Workbench.java) 使用 JavaFX TabPane、SplitPane 和拖放事件，避免引入包含浮动窗口的完整停靠框架。
 - [ChatView](src/main/java/com/sprig/ui/ChatView.java) 订阅所在话题的请求状态。关闭视图不取消请求。工具记录按消息正文偏移插入，连续调用聚合展示。分支提议可接受或拒绝，处理结果持久化。批量采纳只创建节点。

@@ -30,11 +30,45 @@ public final class WorkspaceService {
         this.workspaceStorage = Objects.requireNonNull(workspaceStorage, "workspaceStorage must not null");
     }
 
-    public Workspace createWorkspace(String rawName) {
-        String name = rawName == null ? "" : rawName.trim();
+    private static String normalizeName(String rawName) {
+        String name = rawName == null ? "" : rawName.strip();
         if (name.isEmpty()) {
             throw new SprigException("工作区名称不能为空");
         }
+        return name;
+    }
+
+    public Workspace renameWorkspace(String id, String rawName) {
+        String name = normalizeName(rawName);
+        Workspace ws = requireWorkspace(id);
+        if (ws.name().equals(name)) return ws;
+        Workspace renamed = new Workspace(id, name, ws.rootRelativePath(), ws.createdAt(), Instant.now());
+        workspaceRepository.rename(renamed);
+        return renamed;
+    }
+
+    public Workspace replacementFor(String id) {
+        requireWorkspace(id);
+        return listWorkspaces().stream().filter(ws -> !ws.id().equals(id)).findFirst()
+                .orElseGet(() -> createWorkspace("默认工作区"));
+    }
+
+    public boolean deleteWorkspace(String id) {
+        Workspace ws = requireWorkspace(id);
+        if (!id.matches("ws-[a-fA-F0-9-]+") || !ws.rootRelativePath().equals("workspaces/" + id)) {
+            throw new SprigException("工作区目录异常，已取消删除");
+        }
+        workspaceRepository.delete(id);
+        workspaceStorage.deleteWorkspaceDirectoryQuietly(ws.rootRelativePath());
+        return java.nio.file.Files.notExists(workspaceStorage.resolveWorkspaceRoot(ws.rootRelativePath()));
+    }
+
+    private Workspace requireWorkspace(String id) {
+        return workspaceRepository.findById(id).orElseThrow(() -> new SprigException("工作区不存在"));
+    }
+
+    public Workspace createWorkspace(String rawName) {
+        String name = normalizeName(rawName);
         String workspaceId = "ws-" + UUID.randomUUID();
         String rootNodeId = "node-" + UUID.randomUUID();
         String wsRelPath = "workspaces/" + workspaceId;

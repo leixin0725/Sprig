@@ -31,6 +31,7 @@ public final class SettingsDialog extends Dialog<AppSettings> {
     private final ComboBox<ModelProviderPreset> cmbProvider = new ComboBox<>();
     private final TextField txtBaseUrl = new TextField();
     private final TextField txtModelId = new TextField();
+    private final TextField txtWindow = new TextField();
     private final PasswordField txtApiKeyHidden = new PasswordField();
     private final TextField txtApiKeyVisible = new TextField();
     private final CheckBox chkShowApiKey = new CheckBox("显示");
@@ -100,6 +101,11 @@ public final class SettingsDialog extends Dialog<AppSettings> {
         txtModelId.setText(current.effectiveModelId());
         txtModelId.setPromptText("例如 deepseek-chat");
 
+        txtWindow.setPromptText("留空自动识别，或输入 Token 数");
+        if (current.contextWindowOverride() > 0) {
+            txtWindow.setText(Integer.toString(current.contextWindowOverride()));
+        }
+
         txtApiKeyHidden.setText(current.apiKey());
         txtApiKeyVisible.setText(current.apiKey());
         txtApiKeyHidden.setPromptText("输入 API Key（留空则尝试读取环境变量）");
@@ -151,13 +157,15 @@ public final class SettingsDialog extends Dialog<AppSettings> {
         grid.add(txtBaseUrl, 1, 1);
         grid.add(new Label("模型名称:"), 0, 2);
         grid.add(txtModelId, 1, 2);
-        grid.add(new Label("API Key:"), 0, 3);
-        grid.add(keyRow, 1, 3);
-        grid.add(lblKeyHint, 1, 4);
-        grid.add(new Label("界面主题:"), 0, 5);
-        grid.add(cmbTheme, 1, 5);
-        grid.add(new Label("全局缩放"), 0, 6);
-        grid.add(cmbZoom, 1, 6);
+        grid.add(new Label("上下文窗口:"), 0, 3);
+        grid.add(txtWindow, 1, 3);
+        grid.add(new Label("API Key:"), 0, 4);
+        grid.add(keyRow, 1, 4);
+        grid.add(lblKeyHint, 1, 5);
+        grid.add(new Label("界面主题:"), 0, 6);
+        grid.add(cmbTheme, 1, 6);
+        grid.add(new Label("全局缩放"), 0, 7);
+        grid.add(cmbZoom, 1, 7);
 
         GridPane.setHgrow(cmbProvider, Priority.ALWAYS);
         GridPane.setHgrow(txtBaseUrl, Priority.ALWAYS);
@@ -175,6 +183,8 @@ public final class SettingsDialog extends Dialog<AppSettings> {
             themeManager.styleDialog(this);
         });
 
+        txtModelId.textProperty().addListener((obs, previous, value) -> txtWindow.clear());
+        txtBaseUrl.textProperty().addListener((obs, previous, value) -> txtWindow.clear());
         cmbProvider.valueProperty().addListener((obs, oldPreset, newPreset) -> {
             if (newPreset == null) {
                 return;
@@ -232,7 +242,19 @@ public final class SettingsDialog extends Dialog<AppSettings> {
         if (model.isBlank()) {
             return "模型名称不能为空。";
         }
+        if (!txtWindow.getText().isBlank()) {
+            try {
+                if (windowOverride() <= 0) return "上下文窗口必须为正整数。";
+            } catch (NumberFormatException ex) {
+                return "请输入有效的上下文窗口 Token 数，或留空自动识别。";
+            }
+        }
         return null;
+    }
+
+    private int windowOverride() {
+        String value = txtWindow.getText().trim();
+        return value.isBlank() ? 0 : Integer.parseInt(value);
     }
 
     private AppSettings buildResult() {
@@ -241,7 +263,7 @@ public final class SettingsDialog extends Dialog<AppSettings> {
                 txtBaseUrl.getText(),
                 txtModelId.getText(),
                 txtApiKeyHidden.getText(),
-                cmbTheme.getValue(), cmbZoom.getValue()
+                cmbTheme.getValue(), cmbZoom.getValue(), windowOverride()
         );
     }
 }

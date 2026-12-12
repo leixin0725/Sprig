@@ -119,6 +119,7 @@ public final class DatabaseManager {
                     """);
             ensureForkKind(stmt);
             createChatEvents(stmt);
+            createModelUsage(stmt);
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_nodes_workspace ON nodes(workspace_id);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_messages_node_seq ON chat_messages(node_id, seq);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_requests_node_status ON chat_requests(node_id, status);");
@@ -126,6 +127,32 @@ public final class DatabaseManager {
         } catch (SQLException ex) {
             throw new SprigException("初始化数据库表结构失败", ex);
         }
+    }
+
+    private static void createModelUsage(Statement stmt) throws SQLException {
+        // 节点和请求可能被删除，已发生的用量只随工作区清除。
+        stmt.execute("""
+                CREATE TABLE IF NOT EXISTS model_usage (
+                    seq INTEGER PRIMARY KEY,
+                    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                    node_id TEXT NOT NULL,
+                    request_id TEXT NOT NULL,
+                    round INTEGER NOT NULL,
+                    model TEXT NOT NULL,
+                    capacity INTEGER NOT NULL,
+                    input_tokens INTEGER,
+                    output_tokens INTEGER,
+                    cached_tokens INTEGER,
+                    latency_ms INTEGER NOT NULL,
+                    tools INTEGER NOT NULL,
+                    system_chars INTEGER NOT NULL,
+                    tool_chars INTEGER NOT NULL,
+                    message_chars INTEGER NOT NULL,
+                    reference_chars INTEGER NOT NULL,
+                    UNIQUE(request_id, round)
+                )
+                """);
+        stmt.execute("CREATE INDEX IF NOT EXISTS idx_usage_node ON model_usage(workspace_id, node_id, seq)");
     }
 
     private static void ensureForkKind(Statement stmt) throws SQLException {

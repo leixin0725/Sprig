@@ -105,7 +105,8 @@ public final class SprigContext implements AutoCloseable {
         ContextAssemblyService contextAssemblyService = new ContextAssemblyService(nodeRepo, refRepo, fileService, msgRepo);
         AgentToolRegistry toolRegistry = new AgentToolRegistry(fileService, searchService, nodeRepo, msgRepo);
 
-        ChatService chatService = new ChatService(msgRepo, wsRepo, modelClient, toolRegistry, contextAssemblyService);
+        ChatService chatService = new ChatService(msgRepo, wsRepo, modelClient, toolRegistry, contextAssemblyService,
+                new com.sprig.persistence.SqliteUsageRepository(db));
         TopicTreeService topicTreeService = new TopicTreeService(wsRepo, nodeRepo, msgRepo, storage, chatService);
         return new SprigContext(
                 workspaceService,

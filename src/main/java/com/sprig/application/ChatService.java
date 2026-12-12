@@ -36,6 +36,7 @@ public final class ChatService implements AutoCloseable {
     private final ModelClient modelClient;
     private final ToolExecutorPort toolExecutor;
     private final ContextAssemblyService contextAssemblyService;
+    private final UsageRepository usageRepository;
     private final ExecutorService executor;
     private final ConcurrentHashMap<String, Set<Runnable>> subscriptions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> persistenceErrors = new ConcurrentHashMap<>();
@@ -64,6 +65,13 @@ public final class ChatService implements AutoCloseable {
             ModelClient modelClient,
             ToolExecutorPort toolExecutor,
             ContextAssemblyService contextAssemblyService) {
+        this(messageRepository, workspaceRepository, modelClient, toolExecutor, contextAssemblyService, null);
+    }
+
+    public ChatService(MessageRepository messageRepository, WorkspaceRepository workspaceRepository,
+                       ModelClient modelClient, ToolExecutorPort toolExecutor,
+                       ContextAssemblyService contextAssemblyService, UsageRepository usageRepository) {
+        this.usageRepository = usageRepository;
         this.messageRepository = Objects.requireNonNull(messageRepository, "messageRepository must not be null");
         this.workspaceRepository = Objects.requireNonNull(workspaceRepository, "workspaceRepository must not be null");
         this.modelClient = Objects.requireNonNull(modelClient, "modelClient must not be null");
@@ -74,6 +82,14 @@ public final class ChatService implements AutoCloseable {
             t.setDaemon(true);
             return t;
         });
+    }
+
+    public com.sprig.domain.UsageSnapshot usage(String workspace, String node) {
+        return usageRepository == null ? null : usageRepository.load(workspace, node);
+    }
+
+    public Runnable subscribeUsage(String workspace, Runnable listener) {
+        return subscribe("usage:" + workspace, listener);
     }
 
     public Runnable subscribe(String nodeId, Runnable listener) {
@@ -301,7 +317,10 @@ public final class ChatService implements AutoCloseable {
                 if (active.finished.get()) return;
                 ModelClient.ChatTurnRequest turnRequest = new ModelClient.ChatTurnRequest(
                         workspaceId, nodeId, assembled == null ? null : assembled.systemPrompt(),
-                        assembled == null ? history : assembled.recentHistory(), toolExecutor);
+                        assembled == null ? history : assembled.recentHistory(), toolExecutor,
+                        assembled == null ? 0 : assembled.sources().stream()
+                                .filter(source -> !source.sourceKey().startsWith("history:"))
+                                .mapToInt(com.sprig.domain.ContextSourceReport::charsUsed).sum());
                 ModelClient.ModelExecution execution = modelClient.streamChat(
                         turnRequest,
                         delta -> handleDelta(active, delta),
@@ -322,7 +341,20 @@ public final class ChatService implements AutoCloseable {
 
     private ModelClient.ToolListener toolListener(ActiveRequest active) {
         return new ModelClient.ToolListener() {
+            // 手动重试复用消息请求 ID，每次执行仍需独立计量。
+            private final String attempt = active.requestId + "/" + UUID.randomUUID();
             private int sequence;
+
+            @Override
+            public void usage(com.sprig.domain.CallUsage call) {
+                if (usageRepository == null) return;
+                try {
+                    usageRepository.save(active.workspaceId, active.nodeId, attempt, call);
+                    changed("usage:" + active.workspaceId);
+                } catch (RuntimeException error) {
+                    log.warn("保存调用用量失败 requestId={}", active.requestId, error);
+                }
+            }
 
             @Override
             public void started(String name, String precedingText) {

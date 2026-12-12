@@ -22,6 +22,8 @@ import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.model.chat.StreamingChatModel;
+import dev.langchain4j.model.openai.OpenAiTokenUsage;
+import com.sprig.persistence.SqliteUsageRepository;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
@@ -81,6 +83,9 @@ class AgentToolLoopTest {
                             .build();
                     handler.onCompleteResponse(ChatResponse.builder()
                             .aiMessage(AiMessage.from(List.of(writeReq, suggestReq)))
+                            .tokenUsage(OpenAiTokenUsage.builder().inputTokenCount(100).outputTokenCount(20)
+                                    .inputTokensDetails(OpenAiTokenUsage.InputTokensDetails.builder()
+                                            .cachedTokens(80).build()).build())
                             .finishReason(FinishReason.TOOL_EXECUTION)
                             .build());
                 } else {
@@ -96,6 +101,7 @@ class AgentToolLoopTest {
                     handler.onPartialResponse("已完成文件写入并提出分支建议。");
                     handler.onCompleteResponse(ChatResponse.builder()
                             .aiMessage(AiMessage.from("已完成文件写入并提出分支建议。"))
+                            .tokenUsage(new dev.langchain4j.model.output.TokenUsage(300, 50))
                             .finishReason(FinishReason.STOP)
                             .build());
                 }
@@ -108,7 +114,8 @@ class AgentToolLoopTest {
         AtomicReference<List<BranchSuggestion>> observedSuggestions = new AtomicReference<>(List.of());
         AtomicReference<RequestStatus> finalStatus = new AtomicReference<>();
 
-        try (ChatService chatService = new ChatService(msgRepo, wsRepo, client, registry)) {
+        try (ChatService chatService = new ChatService(msgRepo, wsRepo, client, registry, null,
+                new SqliteUsageRepository(db))) {
             TopicTreeService treeService = new TopicTreeService(wsRepo, nodeRepo, msgRepo, storage, chatService);
 
             chatService.sendMessage(ws.id(), root.id(), "帮我写计划并建议分支", new ChatStreamListener() {
@@ -141,6 +148,15 @@ class AgentToolLoopTest {
             assertTrue(done.await(3, TimeUnit.SECONDS));
             assertEquals(RequestStatus.COMPLETED, finalStatus.get());
             assertEquals(2, observedTools.size());
+            var usage = chatService.usage(ws.id(), root.id());
+            assertEquals(2, usage.node().calls());
+            assertEquals(2, usage.node().tools());
+            assertEquals(400L, usage.node().input());
+            assertEquals(70L, usage.workspace().output());
+            assertEquals(80L, usage.node().cached());
+            assertEquals(100L, usage.node().cacheEligibleInput());
+            assertEquals(300, usage.last().input());
+            assertTrue(usage.last().toolChars() > 0);
             assertTrue(fileService.readTextFile(ws.id(), "files/plan.md").contains("课程计划"));
 
             // 分支建议未确认前，树保持只有根节点

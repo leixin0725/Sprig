@@ -30,6 +30,37 @@ class WorkspaceStorageAndRepositoryTest {
     Path tempDir;
 
     @Test
+    void managesWorkspaceWithoutChangingOtherWorkspaces() {
+        DatabaseManager db = new DatabaseManager(tempDir.resolve("sprig.db"));
+        db.initializeSchema();
+        var repo = new SqliteWorkspaceRepository(db);
+        var nodes = new SqliteNodeRepository(db);
+        var storage = new NioWorkspaceStorage(tempDir);
+        var service = new WorkspaceService(repo, nodes, storage);
+        Workspace ws = service.createWorkspace("原名");
+        TopicNode root = service.getOrEnsureRootNode(ws);
+        assertThrows(SprigException.class, () -> service.renameWorkspace(ws.id(), "　 "));
+        Workspace renamed = service.renameWorkspace(ws.id(), " 新名 ");
+        assertEquals("新名", repo.findById(ws.id()).orElseThrow().name());
+        assertEquals(ws.rootRelativePath(), renamed.rootRelativePath());
+        assertEquals(root.id(), service.getOrEnsureRootNode(renamed).id());
+
+        Workspace other = service.createWorkspace("新名");
+        assertEquals(other, service.replacementFor(ws.id()));
+        assertTrue(service.deleteWorkspace(ws.id()));
+        assertTrue(nodes.findRootByWorkspaceId(ws.id()).isEmpty());
+        assertFalse(Files.exists(tempDir.resolve(ws.rootRelativePath())));
+        assertEquals(List.of(other), service.listWorkspaces());
+        assertTrue(Files.isDirectory(tempDir.resolve(other.rootRelativePath())));
+
+        Workspace fallback = service.replacementFor(other.id());
+        service.deleteWorkspace(other.id());
+        assertEquals("默认工作区", fallback.name());
+        assertEquals(fallback, service.openOrCreateDefaultWorkspace());
+        assertThrows(SprigException.class, () -> service.deleteWorkspace(other.id()));
+    }
+
+    @Test
     void createsOpensAndRecoversWorkspaceAndNodeResources() throws IOException {
         DatabaseManager db = new DatabaseManager(tempDir.resolve("sprig.db"));
         db.initializeSchema();
@@ -80,6 +111,16 @@ class WorkspaceStorageAndRepositoryTest {
             @Override
             public Optional<Workspace> findById(String workspaceId) {
                 return Optional.empty();
+            }
+
+            @Override
+            public void delete(String workspaceId) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void rename(Workspace workspace) {
+                throw new UnsupportedOperationException();
             }
 
             @Override

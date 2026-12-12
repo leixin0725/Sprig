@@ -53,6 +53,23 @@ class SettingsServiceTest {
     }
 
     @Test
+    void resolvesKnownModelsAndPreservesWindowOverride() {
+        assertEquals(1_000_000, AppSettings.defaults().contextWindowTokens());
+        assertEquals(128_000, new AppSettings(ModelProviderPreset.OPENAI, "", "", "", AppTheme.LIGHT)
+                .contextWindowTokens());
+        assertEquals(0, new AppSettings(ModelProviderPreset.CUSTOM, "", "gpt-4o-mini", "", AppTheme.LIGHT)
+                .contextWindowTokens());
+
+        DatabaseManager db = new DatabaseManager(tempDir.resolve("sprig.db"));
+        db.initializeSchema();
+        SqliteSettingsRepository repository = new SqliteSettingsRepository(db);
+        SettingsService service = new SettingsService(repository);
+        service.updateSettings(new AppSettings(ModelProviderPreset.OPENAI, "", "", "", AppTheme.LIGHT,
+                AppSettings.DEFAULT_ZOOM, 64_000));
+        assertEquals(64_000, repository.load().withTheme(AppTheme.DARK).contextWindowTokens());
+    }
+
+    @Test
     void rejectsInvalidBaseUrlOrBlankModelId() {
         DatabaseManager db = new DatabaseManager(tempDir.resolve("sprig.db"));
         db.initializeSchema();

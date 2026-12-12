@@ -24,6 +24,7 @@ public final class SqliteSettingsRepository implements SettingsRepository {
     private static final String KEY_BASE_URL = "model.base_url";
     private static final String KEY_MODEL_ID = "model.model_id";
     private static final String KEY_API_KEY = "model.api_key";
+    private static final String KEY_WINDOW = "model.context_window_tokens";
     private static final String KEY_ZOOM = "ui.zoom_percent";
     private static final String KEY_THEME = "ui.theme";
 
@@ -53,14 +54,16 @@ public final class SqliteSettingsRepository implements SettingsRepository {
         String modelId = values.getOrDefault(KEY_MODEL_ID, provider.defaultModelId());
         String apiKey = values.getOrDefault(KEY_API_KEY, "");
         AppTheme theme = AppTheme.fromName(values.get(KEY_THEME));
-        return new AppSettings(provider, baseUrl, modelId, apiKey, theme, parseZoom(values.get(KEY_ZOOM)));
+        return new AppSettings(provider, baseUrl, modelId, apiKey, theme,
+                parseInt(values.get(KEY_ZOOM), AppSettings.DEFAULT_ZOOM),
+                Math.max(0, parseInt(values.get(KEY_WINDOW), 0)));
     }
 
-    private static int parseZoom(String value) {
+    private static int parseInt(String value, int fallback) {
         try {
             return Integer.parseInt(value);
         } catch (NumberFormatException ex) {
-            return AppSettings.DEFAULT_ZOOM;
+            return fallback;
         }
     }
 
@@ -73,6 +76,7 @@ public final class SqliteSettingsRepository implements SettingsRepository {
                 KEY_MODEL_ID, settings.modelId(),
                 KEY_API_KEY, settings.apiKey(),
                 KEY_THEME, settings.theme().name(),
+                KEY_WINDOW, Integer.toString(settings.contextWindowOverride()),
                 KEY_ZOOM, Integer.toString(settings.zoomPercent())
         );
         String sql = """

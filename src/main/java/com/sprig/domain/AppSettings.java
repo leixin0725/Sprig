@@ -11,7 +11,8 @@ public record AppSettings(
         String modelId,
         String apiKey,
         AppTheme theme,
-        int zoomPercent
+        int zoomPercent,
+        int contextWindowOverride
 ) {
 
     public static final int DEFAULT_ZOOM = 100;
@@ -20,7 +21,13 @@ public record AppSettings(
         this(provider, baseUrl, modelId, apiKey, theme, DEFAULT_ZOOM);
     }
 
+    public AppSettings(ModelProviderPreset provider, String baseUrl, String modelId, String apiKey,
+                       AppTheme theme, int zoomPercent) {
+        this(provider, baseUrl, modelId, apiKey, theme, zoomPercent, 0);
+    }
+
     public AppSettings {
+        if (contextWindowOverride < 0) throw new IllegalArgumentException("上下文窗口不能为负数");
         if (zoomPercent < 80 || zoomPercent > 150) zoomPercent = DEFAULT_ZOOM;
         provider = provider == null ? ModelProviderPreset.DEEPSEEK : provider;
         baseUrl = baseUrl == null ? "" : baseUrl.trim();
@@ -37,6 +44,22 @@ public record AppSettings(
                 "",
                 AppTheme.LIGHT
         );
+    }
+
+    /** 0 表示尚无可靠的窗口容量，界面只显示实际输入量。 */
+    public int contextWindowTokens() {
+        if (contextWindowOverride > 0) return contextWindowOverride;
+        String model = effectiveModelId();
+        return switch (provider) {
+            case DEEPSEEK -> switch (model) {
+                case "deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro",
+                     "deepseek-chat", "deepseek-reasoner" -> 1_000_000;
+                default -> 0;
+            };
+            case OPENAI -> model.equals("gpt-4o-mini") || model.equals("gpt-4o-mini-2024-07-18") ? 128_000 : 0;
+            case QWEN -> model.equals("qwen-plus") ? 1_000_000 : 0;
+            case CUSTOM -> 0;
+        };
     }
 
     public String effectiveBaseUrl() {
@@ -77,6 +100,7 @@ public record AppSettings(
     }
 
     public AppSettings withTheme(AppTheme nextTheme) {
-        return new AppSettings(provider, baseUrl, modelId, apiKey, Objects.requireNonNull(nextTheme), zoomPercent);
+        return new AppSettings(provider, baseUrl, modelId, apiKey, Objects.requireNonNull(nextTheme),
+                zoomPercent, contextWindowOverride);
     }
 }

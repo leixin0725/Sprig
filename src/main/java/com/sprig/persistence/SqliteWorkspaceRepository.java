@@ -27,6 +27,31 @@ public final class SqliteWorkspaceRepository implements WorkspaceRepository {
     }
 
     @Override
+    public void delete(String workspaceId) {
+        try (Connection conn = databaseManager.openConnection();
+             PreparedStatement stmt = conn.prepareStatement("DELETE FROM workspaces WHERE id = ?")) {
+            stmt.setString(1, workspaceId);
+            if (stmt.executeUpdate() != 1) throw new SprigException("工作区不存在");
+        } catch (SQLException ex) {
+            throw new SprigException("删除工作区失败", ex);
+        }
+    }
+
+    @Override
+    public void rename(Workspace workspace) {
+        String sql = "UPDATE workspaces SET name = ?, updated_at = ? WHERE id = ?";
+        try (Connection conn = databaseManager.openConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, workspace.name());
+            stmt.setString(2, workspace.updatedAt().toString());
+            stmt.setString(3, workspace.id());
+            if (stmt.executeUpdate() != 1) throw new SprigException("工作区不存在");
+        } catch (SQLException ex) {
+            throw new SprigException("重命名工作区失败", ex);
+        }
+    }
+
+    @Override
     public void createWithRootNode(Workspace workspace, TopicNode rootNode) {
         Objects.requireNonNull(workspace, "workspace must not be null");
         Objects.requireNonNull(rootNode, "rootNode must not be null");

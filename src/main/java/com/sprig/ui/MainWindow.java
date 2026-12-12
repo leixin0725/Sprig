@@ -75,7 +75,9 @@ public final class MainWindow extends BorderPane {
         selector.setPrefWidth(200);
         HBox.setHgrow(titleDragArea, Priority.ALWAYS);
         HBox header = new HBox(6, Icons.glyph("layers"), selector,
-                Icons.button("plus", "新建工作区", this::newWorkspace), titleDragArea,
+                Icons.button("plus", "新建工作区", this::newWorkspace),
+                Icons.button("pencil", "编辑工作区（重命名）", this::renameWorkspace),
+                Icons.button("trash-2", "删除工作区", this::deleteWorkspace), titleDragArea,
                 Icons.button("search", "快速打开 (Ctrl+P)", () -> WorkspaceKeys.quickOpen(this)),
                 Icons.button("settings", "模型及主题设置", this::openSettingsDialog));
         header.setAlignment(Pos.CENTER_LEFT);
@@ -244,6 +246,56 @@ public final class MainWindow extends BorderPane {
             }
             default -> bench.open(topic(node.id()), !action.equals("preview"), action.equals("side"));
         }
+    }
+
+    private void deleteWorkspace() {
+        Workspace target = current;
+        if (nodes.keySet().stream().anyMatch(chat::isNodeBusy)) {
+            tasks.error(new SprigException("请先停止当前工作区的对话请求，或等待请求完成。"));
+            return;
+        }
+        String next = selector.getItems().size() == 1 ? "删除后将新建默认工作区。" : "";
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
+                "将永久删除全部话题、对话、草稿、认知文件和工作区目录，无法撤销。" + next);
+        alert.setHeaderText("删除工作区「" + target.name() + "」？");
+        Button confirm = (Button) alert.getDialogPane().lookupButton(ButtonType.OK);
+        confirm.setText("永久删除");
+        confirm.setDefaultButton(false);
+        ((Button) alert.getDialogPane().lookupButton(ButtonType.CANCEL)).setDefaultButton(true);
+        themeManager.styleDialog(alert);
+        if (alert.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK || !bench.canLeave()) return;
+        loading = true;
+        setDisable(true);
+        tasks.run(() -> {
+            // 先验证接替的工作区可打开，避免删除后仍展示已失效的页面。
+            Workspace replacement = workspaces.replacementFor(target.id());
+            SceneData data = load(replacement);
+            var remaining = workspaces.listWorkspaces().stream().filter(ws -> !ws.id().equals(target.id())).toList();
+            boolean cleaned = workspaces.deleteWorkspace(target.id());
+            return () -> {
+                selector.getItems().setAll(remaining);
+                display(replacement, data);
+                if (!cleaned) tasks.error(new SprigException("工作区记录已删除，请关闭占用文件的程序并手动清理目录 "
+                        + target.rootRelativePath()));
+            };
+        }, Runnable::run, this::loadFailed);
+    }
+
+    private void renameWorkspace() {
+        Workspace target = current;
+        prompt("重命名工作区", target.name()).ifPresent(name -> {
+            loading = true;
+            setDisable(true);
+            tasks.run(() -> workspaces.renameWorkspace(target.id(), name), renamed -> {
+                current = renamed;
+                selector.getItems().remove(target);
+                selector.getItems().addFirst(renamed);
+                selector.setValue(renamed);
+                loading = false;
+                setDisable(false);
+                changed();
+            }, this::loadFailed);
+        });
     }
 
     private void newWorkspace() {

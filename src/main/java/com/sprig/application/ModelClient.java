@@ -44,12 +44,21 @@ public interface ModelClient {
             String nodeId,
             String systemPrompt,
             List<ChatMessage> history,
-            ToolExecutorPort toolExecutor
+            ToolExecutorPort toolExecutor,
+            int referenceChars
     ) {
+        public ChatTurnRequest(String workspaceId, String nodeId, String systemPrompt,
+                               List<ChatMessage> history, ToolExecutorPort toolExecutor) {
+            this(workspaceId, nodeId, systemPrompt, history, toolExecutor, 0);
+        }
+
     }
 
     @FunctionalInterface
     interface ToolListener extends Consumer<ToolCallSummary> {
+        default void usage(com.sprig.domain.CallUsage call) {
+        }
+
         default void started(String toolName, String precedingText) {
         }
 

@@ -88,8 +88,10 @@ public final class LangChain4jModelClient implements ModelClient {
             ToolListener onToolCall,
             Consumer<ModelTerminal> onTerminal) {
         StreamingChatModel model;
+        AppSettings settings;
         try {
-            model = explicitModel != null ? explicitModel : createModelFromSettings();
+            settings = Objects.requireNonNullElseGet(settingsSupplier.get(), AppSettings::defaults);
+            model = explicitModel != null ? explicitModel : createModelFromSettings(settings);
         } catch (RuntimeException ex) {
             onTerminal.accept(new ModelTerminal(RequestStatus.FAILED, "", ex.getMessage()));
             return () -> {
@@ -101,7 +103,7 @@ public final class LangChain4jModelClient implements ModelClient {
 
         Thread loopThread = new Thread(() -> {
             try {
-                runToolLoop(model, turnRequest, cancelled, activeHandle, onDelta,
+                runToolLoop(model, settings, turnRequest, cancelled, activeHandle, onDelta,
                         onToolCall == null ? ignored -> { } : onToolCall, onTerminal);
             } catch (RuntimeException failure) {
                 if (!cancelled.get()) {
@@ -124,6 +126,7 @@ public final class LangChain4jModelClient implements ModelClient {
 
     private void runToolLoop(
             StreamingChatModel model,
+            AppSettings settings,
             ChatTurnRequest turnRequest,
             AtomicBoolean cancelled,
             AtomicReference<StreamingHandle> activeHandle,
@@ -164,9 +167,16 @@ public final class LangChain4jModelClient implements ModelClient {
 
             modelCalls++;
             AtomicBoolean separateRound = new AtomicBoolean(!fullAnswer.isEmpty());
-            RoundOutcome outcome = executeSingleModelCall(
-                    model, reqBuilder.build(), remainingMs, cancelled, activeHandle,
-                    delta -> onDelta.accept(separateRound.getAndSet(false) ? "\n\n" + delta : delta));
+            ChatRequest request = reqBuilder.build();
+            CallMeter meter = new CallMeter(settings, request, turnRequest.referenceChars(), modelCalls);
+            RoundOutcome outcome;
+            try {
+                outcome = executeSingleModelCall(model, request, remainingMs, cancelled, activeHandle,
+                        delta -> onDelta.accept(separateRound.getAndSet(false) ? "\n\n" + delta : delta));
+                meter.complete(outcome.tokenUsage);
+            } finally {
+                onToolCall.usage(meter.snapshot());
+            }
 
             if (cancelled.get()) {
                 return;
@@ -230,6 +240,8 @@ public final class LangChain4jModelClient implements ModelClient {
                             preview(toolResult.resultText(), 160),
                             toolResult.success());
                     executedTools.add(summary);
+                    meter.toolExecuted();
+                    onToolCall.usage(meter.snapshot());
                     onToolCall.accept(summary);
                     for (int i = previousSuggestionCount; i < branchSuggestions.size(); i++) {
                         onToolCall.suggested(branchSuggestions.get(i));
@@ -375,8 +387,7 @@ public final class LangChain4jModelClient implements ModelClient {
         return sdkMessages;
     }
 
-    private StreamingChatModel createModelFromSettings() {
-        AppSettings settings = Objects.requireNonNullElseGet(settingsSupplier.get(), AppSettings::defaults);
+    private StreamingChatModel createModelFromSettings(AppSettings settings) {
         String apiKey = settings.effectiveApiKey();
         if (apiKey.isBlank()) {
             throw new IllegalStateException("未检测到 API Key，请点击顶部「设置」配置模型提供商与 API Key（或使用预览入口进行离线体验）");

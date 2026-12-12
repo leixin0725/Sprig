@@ -25,6 +25,9 @@ final class ChatView extends BorderPane implements Workbench.Page {
     private final Label status = new Label();
     private final Button inspect;
     private final Runnable unsubscribe;
+    private final Runnable unsubscribeUsage;
+    private final UsageBar usageBar = new UsageBar();
+    private long usageRevision;
     private final PauseTransition frame = new PauseTransition(Duration.millis(55));
     private final AtomicBoolean queued = new AtomicBoolean();
     private List<ChatMessage> messages = List.of();
@@ -42,7 +45,9 @@ final class ChatView extends BorderPane implements Workbench.Page {
         composer = new Composer(w, key, draft, this::send);
         inspect = Icons.button("info", "请求与用量检查", this::openInspectionDialog);
         setCenter(reader);
-        setBottom(composer);
+        setBottom(new VBox(composer, usageBar));
+        unsubscribeUsage = w.chat.subscribeUsage(key.workspace(), () -> Platform.runLater(this::refreshUsage));
+        refreshUsage();
         frame.setOnFinished(e -> refresh());
         unsubscribe = w.chat.subscribe(key.id(), this::schedule);
         updateTopic();
@@ -56,8 +61,17 @@ final class ChatView extends BorderPane implements Workbench.Page {
         disposed = true;
         frame.stop();
         unsubscribe.run();
+        unsubscribeUsage.run();
         reader.dispose();
         composer.dispose();
+    }
+
+    private void refreshUsage() {
+        if (disposed) return;
+        long revision = ++usageRevision;
+        w.tasks.run(() -> w.chat.usage(key.workspace(), key.id()), data -> {
+            if (!disposed && revision == usageRevision && data != null) usageBar.update(data);
+        });
     }
 
     void updateTopic() {

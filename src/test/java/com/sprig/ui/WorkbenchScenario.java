@@ -50,6 +50,7 @@ public final class WorkbenchScenario {
             ContentKey a = new ContentKey(ws, false, parent);
             ContentKey b = new ContentKey(ws, false, child.id());
             ContentKey file = new ContentKey(ws, true, "files/test.md");
+            checkUsageBar();
             checkPreview(a, b, file);
             checkSending(a, b);
             checkInlineActions(data, a);
@@ -88,6 +89,46 @@ public final class WorkbenchScenario {
         } finally {
             if (stage != null) stop();
             Platform.exit();
+        }
+    }
+
+    private static void checkUsageBar() throws Exception {
+        fx(() -> {
+            assertNotNull(w.lookup(".usage-bar"));
+            UsageBar bar = new UsageBar();
+            Stage sample = new Stage();
+            Scene scene = new Scene(bar, 620, 42);
+            ThemeManager theme = new ThemeManager(AppTheme.LIGHT);
+            theme.attachScene(scene);
+            sample.setScene(scene);
+            sample.show();
+            try {
+                var total = new com.sprig.domain.UsageTotals(2, 1, 1000L, 200L, 750L, 1000, 150);
+                var last = new com.sprig.domain.CallUsage(2, "test", 1000, 950, 10, 750, 100, 0, 2, 3, 4, 1);
+                bar.update(new com.sprig.domain.UsageSnapshot(total, total, total, last));
+                assertTrue(((javafx.scene.control.Label) bar.getChildren().getFirst()).getText().contains("75%"));
+                assertTrue(bar.getChildren().getLast().getStyleClass().contains("usage-danger"));
+                checkUsageCards(bar);
+                theme.setTheme(AppTheme.DARK);
+                bar.resize(270, 42);
+                bar.layout();
+                assertEquals("1.2K", ((javafx.scene.control.Label) bar.getChildren().getFirst()).getText());
+                checkUsageCards(bar);
+            } finally {
+                sample.hide();
+            }
+            return null;
+        });
+    }
+
+    private static void checkUsageCards(UsageBar bar) {
+        for (var item : bar.getChildren()) {
+            item.getOnMouseEntered().handle(null);
+            var card = Window.getWindows().stream().map(window -> window.getScene().lookup(".usage-card"))
+                    .filter(java.util.Objects::nonNull).findFirst().orElseThrow();
+            assertTrue(card.getBoundsInLocal().getWidth() > 0);
+            assertNotNull(card.lookup(".usage-heading"));
+            item.getOnMouseExited().handle(null);
         }
     }
 

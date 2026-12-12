@@ -79,6 +79,33 @@
 .composer .text-area { -fx-font-size: 14px; }
 .composer .chip { -fx-padding: 0 3 0 6; -fx-background-color: -sprig-selected; -fx-background-radius: 6; }
 .composer .chip .label { -fx-font-size: 12px; }
+.usage-bar { -fx-padding: 0 10 5 10; -fx-spacing: 3; -fx-alignment: center-left; }
+.usage-summary {
+    -fx-font-size: 12px; -fx-padding: 3 6; -fx-background-radius: 5;
+    -fx-text-fill: -fx-text-background-color; -fx-opacity: .8;
+}
+.usage-summary .glyph { -fx-font-size: 13px; }
+.usage-summary:hover { -fx-background-color: -sprig-hover; -fx-opacity: 1; }
+.usage-track, .usage-arc { -fx-stroke-width: 2; -fx-fill: transparent; -fx-stroke: -fx-text-background-color; }
+.usage-track { -fx-opacity: .25; }
+.usage-warning { -fx-text-fill: #cb881b; }
+.usage-warning .usage-arc { -fx-stroke: #cb881b; }
+.usage-danger { -fx-text-fill: -sprig-danger; }
+.usage-danger .usage-arc { -fx-stroke: -sprig-danger; }
+.usage-card {
+    -fx-padding: 12 14; -fx-pref-width: 312; -fx-background-color: -sprig-surface;
+    -fx-border-color: -sprig-line; -fx-background-radius: 10; -fx-border-radius: 10;
+}
+.usage-card .label { -fx-text-fill: -fx-text-background-color; }
+.usage-heading {
+    -fx-font-weight: bold; -fx-padding: 2 0 8 0;
+    -fx-border-color: -sprig-line; -fx-border-width: 0 0 1 0;
+}
+.usage-scale { -fx-background-color: -sprig-line; }
+.usage-source-0 { -fx-fill: #99a2af; }
+.usage-source-1 { -fx-fill: #a58ae8; }
+.usage-source-2 { -fx-fill: #528de8; }
+.usage-source-3 { -fx-fill: #36aa92; }
 .document-text { -fx-font-size: 15px; }
 .context-menu { -fx-background-radius: 8; -fx-border-radius: 8; -fx-padding: 4; -fx-border-color: -sprig-line; }
 .menu-item { -fx-background-radius: 6; }

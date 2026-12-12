@@ -17,5 +17,9 @@ public interface WorkspaceRepository {
 
     Optional<Workspace> findById(String workspaceId);
 
+    void delete(String workspaceId);
+
+    void rename(Workspace workspace);
+
     void touchUpdatedAt(String workspaceId);
 }
