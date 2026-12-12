@@ -113,7 +113,7 @@ Sprig/
 | 向右分屏、定位标签组 | `Ctrl+\`、`Ctrl+1` 至 `Ctrl+9` |
 | Composer 发送、当前内容查找 | `Ctrl+Enter`、`Ctrl+F` |
 
-聊天与文档共用浅色、深色和六级彩虹标题。阅读区使用随包提供的 Inter 和 Noto Sans SC 静态字体，一级至三级标题字重 600，四级至六级字重 500。字体授权见 [Inter](src/main/resources/reading/fonts/LICENSE-inter) 和 [Noto Sans SC](src/main/resources/reading/fonts/LICENSE-sc)。CommonMark 扩展支持 GFM 表格、删除线和任务列表，另支持行内高亮、代码块复制和语法高亮。文档图片相对当前文件解析，聊天图片相对工作区根目录解析，访问限制见 [D05](DECISIONS.md#d05--受限局部-webview-排版与原生交互)。数学公式、脚注、Obsidian 注释、Callout 专用样式与双列布局暂未实现。
+聊天与文档共用浅色、深色和六级彩虹标题。阅读区使用随包提供的 Inter 和 Noto Sans SC 静态字体，一级至三级标题字重 600，四级至六级字重 500。字体授权见 [Inter](src/main/resources/reading/fonts/LICENSE-inter) 和 [Noto Sans SC](src/main/resources/reading/fonts/LICENSE-sc)。CommonMark 扩展支持 GFM 表格、删除线和任务列表，另支持行内高亮、代码块复制和语法高亮。文档图片相对当前文件解析，聊天图片相对工作区根目录解析，访问限制见 [D05](DECISIONS.md#d05--受限局部-webview-排版与原生交互)。支持行内公式 `$…$`、`\\(…\\)` 和独立公式 `$$…$$`、`\\[…\\]`。公式由 [KaTeX 0.19.1](src/main/resources/reading/katex/LICENSE) 离线排版，无法解析时保留源码。聊天与预览使用 [Twemoji 17.0.3](https://github.com/jdecked/twemoji/tree/v17.0.3)（Twitter 及其他贡献者，原始 72px PNG，[CC BY 4.0](src/main/resources/reading/twemoji/LICENSE-GRAPHICS)）。代码和编辑区保留原文。脚注、Obsidian 注释、Callout 专用样式与双列布局暂未实现。
 
 ## 典型简例：跨节点取材与改写建枝
 
@@ -130,6 +130,7 @@ Sprig/
   ```
 - **整窗离线回归**（需图形桌面，使用独立临时目录，两次启动验证现场恢复）：
   ```powershell
+  .\mvnw.cmd "-Dtest=ReadingScenario" test
   .\mvnw.cmd "-Dtest=WorkbenchScenario" test
   # 以下场景会控制鼠标，运行期间请保持测试窗口位于前台。
   .\mvnw.cmd "-Dtest=WorkbenchScenario" "-Dsprig.test.drag=true" test

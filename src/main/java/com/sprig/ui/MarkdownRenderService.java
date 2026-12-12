@@ -42,7 +42,7 @@ public final class MarkdownRenderService {
     }
 
     private static final List<Extension> EXTENSIONS = List.of(
-            TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create());
+            TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), new MathExtension());
     private static final String BASE_CSS = ReadingFonts.css() + resource("/styles/markdown.css");
     private static final String LIGHT_CSS = resource(Theme.LIGHT.resourcePath());
     private static final String DARK_CSS = resource(Theme.DARK.resourcePath());
@@ -80,8 +80,7 @@ public final class MarkdownRenderService {
     }
 
     String readingDocument(Theme theme) {
-        return document("", theme, Assets.SCRIPT_POLICY, Assets.FONT,
-                "<script>" + Assets.HIGHLIGHT + "</script><script>" + Assets.READER + "</script>", Assets.PALETTES);
+        return document("", theme, Assets.SCRIPT_POLICY, Assets.FONT, Assets.SCRIPTS, Assets.PALETTES);
     }
 
     private static String document(String body, Theme theme, String policy, String font, String scripts, String palettes) {
@@ -122,10 +121,14 @@ public final class MarkdownRenderService {
         // 切换根节点属性会触发 WebKit 重算变量，阅读位置与 DOM 无需重建。
         static final String PALETTES = LIGHT_CSS.replace(":root", ":root[data-theme=LIGHT]")
                 + DARK_CSS.replace(":root", ":root[data-theme=DARK]");
-        static final String HIGHLIGHT = resource("/reading/highlight.min.js");
-        static final String READER = resource("/reading/reader.js");
-        static final String SCRIPT_POLICY = "script-src " + hash(HIGHLIGHT) + " " + hash(READER) + ";";
-        static final String FONT = "@font-face{font-family:Lucide;src:url(data:font/ttf;base64,"
+        private static final List<String> SOURCES = List.of("highlight.min.js", "katex/katex.min.js",
+                        "math.js", "selection.js", "reader.js").stream()
+                .map(name -> resource("/reading/" + name)).toList();
+        static final String SCRIPTS = "<script>" + String.join("</script><script>", SOURCES) + "</script>";
+        static final String SCRIPT_POLICY = "script-src "
+                + String.join(" ", SOURCES.stream().map(Assets::hash).toList()) + ";";
+        static final String FONT = resource("/reading/katex/katex.css")
+                + "@font-face{font-family:Lucide;src:url(data:font/ttf;base64,"
                 + Base64.getEncoder().encodeToString(bytes("/icons/lucide.ttf")) + ") format('truetype')}";
 
         private static String hash(String script) {
@@ -153,13 +156,13 @@ public final class MarkdownRenderService {
             var match = MARK.matcher(text);
             int start = 0;
             while (match.find()) {
-                writer.text(text.substring(start, match.start()));
+                EmojiRenderer.write(writer, text.substring(start, match.start()));
                 writer.tag("mark");
-                writer.text(match.group(1));
+                EmojiRenderer.write(writer, match.group(1));
                 writer.tag("/mark");
                 start = match.end();
             }
-            writer.text(text.substring(start));
+            EmojiRenderer.write(writer, text.substring(start));
         }
     }
 }

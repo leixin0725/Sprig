@@ -2,6 +2,7 @@
 window.sprig = (() => {
     'use strict';
     const root = document.querySelector('main');
+    const refreshSelection = window.installSelection(root);
     const latest = document.createElement('button');
     latest.id = 'latest';
     latest.textContent = '返回最新消息';
@@ -33,6 +34,7 @@ window.sprig = (() => {
     document.addEventListener('drop', e => e.preventDefault());
 
     function decorate(item, copyIcon) {
+        window.renderMath(item);
         item.querySelectorAll('pre > code').forEach(code => {
             const pre = code.parentNode;
             const copy = document.createElement('button');
@@ -100,6 +102,7 @@ window.sprig = (() => {
             if (article) attachEditor(article);
             else editor = null;
         }
+        refreshSelection();
         if (follow && !editor) bottom();
         else {
             window.scrollTo(0, oldTop);
@@ -120,7 +123,7 @@ window.sprig = (() => {
         const selector = 'p,pre,h1,h2,h3,h4,h5,h6,td,th,li,summary,section,article,div,main';
         let node;
         while ((node = walker.nextNode())) {
-            if (!node.length || node.parentElement.closest('button')) continue;
+            if (!node.length || node.parentElement.closest('button,.math-output')) continue;
             const parent = node.parentElement.closest(selector);
             if (!blocks.has(parent)) blocks.set(parent, {text:'', parts:[]});
             const block = blocks.get(parent);
@@ -147,8 +150,12 @@ window.sprig = (() => {
             if (parent.tagName === 'DETAILS') parent.open = true;
         }
         const range = document.createRange();
-        range.setStart(first.node, match.start - first.start);
-        range.setEnd(last.node, match.end - last.start);
+        const startFormula = first.node.parentElement.closest('.sprig-math');
+        const endFormula = last.node.parentElement.closest('.sprig-math');
+        if (startFormula) range.setStartBefore(startFormula);
+        else range.setStart(first.node, match.start - first.start);
+        if (endFormula) range.setEndAfter(endFormula);
+        else range.setEnd(last.node, match.end - last.start);
         selection.addRange(range);
         window.scrollBy(0, range.getBoundingClientRect().top - innerHeight / 2);
     }

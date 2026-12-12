@@ -26,8 +26,8 @@
 
 ## D05 · 受限局部 WebView 排版与原生交互
 - **决策**：导航、标签、分屏、Composer 和文件编辑使用 JavaFX 原生控件。聊天与 Markdown 文档共用 [MarkdownRenderService](src/main/java/com/sprig/ui/MarkdownRenderService.java) 和 [ReadingView](src/main/java/com/sprig/ui/ReadingView.java)。每个阅读区使用一个局部 WebView，消息交互由 Java 校验并派发。
-- **脚本边界**：为支持局部更新、原位编辑、代码高亮、查找和滚动，阅读页通过 CSP 的 SHA-256 白名单只允许运行随包提供的固定脚本。保留 HTML 转义和 URL 清洗，禁止内容脚本、远程加载、外部导航及通用 Java 桥。
-- **图片边界**：Java 校验工作区内相对路径、真实文件位置和位图内容后才内嵌 PNG、JPEG 或 GIF。图片读取仅供阅读区使用，不扩大文本文件工具权限。
+- **脚本边界**：为支持局部更新、原位编辑、代码高亮、公式排版、精确选区、查找和滚动，阅读页通过 CSP 的 SHA-256 白名单只允许运行随包提供的固定脚本。保留 HTML 转义和 URL 清洗，禁止内容脚本、远程加载、外部导航及通用 Java 桥。
+- **图片边界**：Java 校验工作区内相对路径、真实文件位置和位图内容后才内嵌 PNG、JPEG 或 GIF。随包 Emoji 位图仅来自静态资源。图片读取仅供阅读区使用，不扩大文本文件工具权限。
 
 ## D06 · 统一使用 Lucide 图标
 - **决策**：本项目内的图标统一采用 Lucide。
