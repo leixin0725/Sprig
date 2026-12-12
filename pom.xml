@@ -28,6 +28,37 @@
         <jna.version>5.17.0</jna.version>
     </properties>
 
+    <!-- 依赖仓库：显式声明阿里云镜像，避免依赖开发者本机的 ~/.m2/settings.xml，
+         保证在干净机器或校园网下也能解析依赖 -->
+    <repositories>
+        <repository>
+            <id>aliyun-public</id>
+            <name>Aliyun Public Repository</name>
+            <url>https://maven.aliyun.com/repository/public</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </repository>
+    </repositories>
+
+    <!-- 构建插件同样走阿里云，避免 javafx-maven-plugin 等在干净机器上解析失败 -->
+    <pluginRepositories>
+        <pluginRepository>
+            <id>aliyun-public</id>
+            <name>Aliyun Public Repository</name>
+            <url>https://maven.aliyun.com/repository/public</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </pluginRepository>
+    </pluginRepositories>
+
     <dependencyManagement>
         <dependencies>
             <dependency>
