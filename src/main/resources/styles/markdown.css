@@ -5,7 +5,7 @@
 }
 body {
     background:var(--page); color:var(--text); margin:0; padding:12px 16px;
-    font:16.5px/1.65 Inter,Quotes,"Noto Sans SC","Microsoft YaHei UI",sans-serif;
+    font:16.5px/1.65 Inter,Quotes,"Sprig Chinese","Microsoft YaHei UI",sans-serif;
     overflow-wrap:anywhere; word-break:break-word;
 }
 main { max-width:880px; margin:auto; }

@@ -6,6 +6,8 @@ import java.io.IOException;
 
 /** 阅读区离线字体。每个进程只注册一次，避免每个 WebView 内嵌整套中文字库。 */
 final class ReadingFonts {
+    static final boolean USE_WINDOWS_FONT = System.getProperty("os.name").startsWith("Windows")
+            && Font.getFamilies().contains("Microsoft YaHei UI");
     private static final int[] WEIGHTS = {400, 500, 600, 700};
     private static boolean loaded;
 
@@ -36,11 +38,13 @@ final class ReadingFonts {
     static String css() {
         StringBuilder css = new StringBuilder();
         for (int weight : WEIGHTS) {
+            String preferred = weight == 400 && USE_WINDOWS_FONT
+                    ? "local(\"Microsoft YaHei UI\"), " : "";
             css.append("""
                     @font-face { font-family:Inter; font-weight:%1$s; src:local("SprigLatin%1$s");
                         unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2013-2014,U+2022,U+2026,U+20AC; }
-                    @font-face { font-family:"Noto Sans SC"; font-weight:%1$s; src:local("SprigSC%1$s"); }
-                    """.formatted(Integer.toString(weight)));
+                    @font-face { font-family:"Sprig Chinese"; font-weight:%1$s; src:%2$slocal("SprigSC%1$s"); }
+                    """.formatted(Integer.toString(weight), preferred));
         }
         return css.toString();
     }

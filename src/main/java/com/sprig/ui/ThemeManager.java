@@ -25,6 +25,7 @@ public final class ThemeManager {
     final SimpleDoubleProperty readingZoom = new SimpleDoubleProperty(1);
 
     private static final String WORKBENCH_CSS = stylesheetPath("/styles/workbench.css");
+    private static final String WINDOWS_FONT_CSS = stylesheetPath("/styles/windows-font.css");
     private static final String LIGHT_CSS = stylesheetPath("/styles/app-light.css");
     private static final String DARK_CSS = stylesheetPath("/styles/app-dark.css");
 
@@ -119,11 +120,13 @@ public final class ThemeManager {
     }
 
     private static void applyStylesheet(List<String> stylesheets, AppTheme theme) {
+        stylesheets.remove(WINDOWS_FONT_CSS);
         stylesheets.remove(WORKBENCH_CSS);
         stylesheets.remove(LIGHT_CSS);
         stylesheets.remove(DARK_CSS);
         stylesheets.add(theme == AppTheme.DARK ? DARK_CSS : LIGHT_CSS);
         stylesheets.add(WORKBENCH_CSS);
+        if (ReadingFonts.USE_WINDOWS_FONT) stylesheets.add(WINDOWS_FONT_CSS);
     }
 
     private static MarkdownRenderService.Theme toMarkdownTheme(AppTheme theme) {

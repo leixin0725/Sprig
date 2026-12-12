@@ -8,6 +8,7 @@ import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.DragEvent;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.text.FontSmoothingType;
 import javafx.scene.web.WebEngine;
 import javafx.scene.web.WebView;
 import netscape.javascript.JSObject;
@@ -57,6 +58,7 @@ public final class ReadingView extends BorderPane {
         this.themes = Objects.requireNonNull(themes);
         this.action = action;
         WebView web = new WebView();
+        web.setFontSmoothingType(FontSmoothingType.GRAY);
         web.zoomProperty().bind(themes.readingZoom);
         web.setContextMenuEnabled(false);
         web.setMinSize(0, 0);
