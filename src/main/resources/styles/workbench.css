@@ -158,8 +158,10 @@
 }
 .global-files .list-cell:filled:hover, .summary-file:hover { -fx-background-color: -sprig-hover; }
 .global-files .list-cell:filled:selected { -fx-background-color: -sprig-selected; }
-.file-summary {
-    -fx-padding: 0.84em 0.7em; -fx-background-color: -sprig-surface; -fx-background-radius: 16;
+.root.summary-popup, .root.file-summary { -fx-background-color: transparent; }
+.summary-content { -fx-padding: 0.84em 0.7em; }
+.summary-background {
+    -fx-background-color: -sprig-surface; -fx-background-radius: 16;
     -fx-border-color: -sprig-line; -fx-border-radius: 16;
     -fx-effect: dropshadow(gaussian, rgba(0,0,0,.22), 18, 0, 0, 5);
 }

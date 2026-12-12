@@ -8,6 +8,7 @@ body {
     font:16.5px/1.65 Inter,Quotes,"Sprig Chinese","Microsoft YaHei UI",sans-serif;
     overflow-wrap:anywhere; word-break:break-word;
 }
+html[data-yahei-125] body { font-size:17.5px; }
 main { max-width:880px; margin:auto; }
 p { margin:12px 0; }
 h1,h2,h3,h4,h5,h6 { line-height:1.4; margin:1.15em 0 .5em; }
@@ -39,8 +40,14 @@ hr { border:0; border-top:1px solid var(--line); }
 table { border-collapse:collapse; min-width:100%; font-variant-numeric:tabular-nums; overflow-wrap:normal; word-break:normal; }
 th,td { text-align:left; border:1px solid var(--line); padding:4px 12px; }
 tbody tr:nth-child(even) { background:var(--stripe); }
-pre,code { font-family:"Cascadia Mono",Consolas,monospace; background:var(--inset);
-    color:var(--code); border-radius:5px; font-size:.875em; }
+/* WebKit 在等宽字体内部回退中文，须先限定西文范围。 */
+@font-face {
+    font-family: SprigMono;
+    src: local("Cascadia Mono"), local("Consolas"), local("Menlo"), local("DejaVu Sans Mono");
+    unicode-range: U+0000-024F;
+}
+pre,code { font-family:SprigMono,"Sprig Chinese",monospace; background:var(--inset);
+    color:var(--code); border-radius:5px; font-size:.9em; }
 code { padding:2px 4px; }
 pre { position:relative; padding:12px 41.8px 12px 15.4px; border-radius:8px; white-space:pre-wrap; overflow-wrap:anywhere; }
 pre code { font-size:inherit; padding:0; }

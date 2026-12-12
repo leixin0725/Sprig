@@ -63,6 +63,11 @@ public final class WorkbenchScenario {
             checkSplit(a, b, file);
             waitFor(() -> w.lookupAll(".web-view").stream().filter(v -> v.isVisible() && v instanceof WebView web
                     && web.getEngine().getDocument() != null).count() >= 3);
+            fx(() -> {
+                boolean adjusted = ReadingFonts.USE_WINDOWS_FONT && stage.getOutputScaleY() == 1.25;
+                assertEquals(adjusted ? "17.5px" : "16.5px", script("getComputedStyle(document.body).fontSize"));
+                return null;
+            });
             checkWindowControls();
             checkThemeSwitch();
             if (Boolean.getBoolean("sprig.test.snapshot")) {
@@ -433,6 +438,11 @@ public final class WorkbenchScenario {
         waitFor(() -> Window.getWindows().stream().anyMatch(window ->
                 window.getScene().getRoot().lookupAll(".summary-heading").size() == 3));
         fx(() -> {
+            var card = Window.getWindows().stream().map(window -> window.getScene().lookup(".file-summary"))
+                    .filter(java.util.Objects::nonNull).findFirst().orElseThrow();
+            assertNull(card.getEffect());
+            assertNotNull(card.lookup(".summary-background").getEffect());
+            if (Boolean.getBoolean("sprig.test.snapshot")) SceneSnapshot.save(card.getScene().getWindow(), "summary-check");
             Window.getWindows().stream().filter(window -> window instanceof javafx.stage.Popup)
                     .toList().forEach(Window::hide);
             w.moveFile("files/test.md", dir + "/renamed.md");

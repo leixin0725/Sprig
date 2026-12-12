@@ -42,7 +42,7 @@ class ReadingScenario {
                         ## 复习这件事：你缺的不是资料，而是行动
                         🎯 模拟自测（推荐） **中文 Bold** 🗺️ ⚠️ 👨‍👩‍👧‍👦 👍🏽
 
-                        先通读笔记，再做一组练习。
+                        先通读笔记，再做一组练习。弄清当前进度到哪儿了。 `files/数值分析第1章.md`
 
                         #### 四级标题 · LaTeX
                         欧拉公式 $e^{i\\pi}+1=0$ 和 \\(a^2+b^2=c^2\\)
@@ -54,6 +54,7 @@ class ReadingScenario {
                         \\[\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}\\]
                         """;
                 api.call("update", service.renderToBodyHtml(md), false, false, "");
+                assertEquals(true, js("getComputedStyle(document.querySelector('p code')).fontFamily.includes('Sprig Chinese')"));
                 assertEquals(5, js("document.querySelectorAll('.sprig-emoji').length"));
                 assertEquals(4, js("document.querySelectorAll('.katex').length"),
                         () -> js("document.querySelector('main').innerText").toString());

@@ -2,6 +2,7 @@ package com.sprig.ui;
 
 import com.sprig.application.WorkspaceFileService;
 import javafx.application.Platform;
+import javafx.beans.value.ObservableValue;
 import javafx.concurrent.Worker;
 import javafx.scene.control.Label;
 import javafx.scene.input.Clipboard;
@@ -30,6 +31,8 @@ import java.util.function.Consumer;
 /** 使用固定的只读页面，Java 持有 DOM 监听器，不向脚本暴露应用对象。 */
 public final class ReadingView extends BorderPane {
     private static final Logger LOG = LoggerFactory.getLogger(ReadingView.class);
+    private final ObservableValue<Number> outputScale = sceneProperty()
+            .flatMap(scene -> scene.windowProperty()).flatMap(window -> window.outputScaleYProperty());
     private final WebEngine engine;
     private final MarkdownRenderService service;
     private final WorkspaceFileService files;
@@ -69,6 +72,7 @@ public final class ReadingView extends BorderPane {
         });
         setCenter(web);
         engine = web.getEngine();
+        outputScale.addListener((obs, old, scale) -> applyTextScale());
         engine.setCreatePopupHandler(config -> null);
         engine.getLoadWorker().stateProperty().addListener((obs, old, state) -> onLoad(state));
         themes.addMarkdownThemeListener(themeListener);
@@ -147,6 +151,7 @@ public final class ReadingView extends BorderPane {
         }
         if (state == Worker.State.SUCCEEDED && engine.executeScript("window.sprig") instanceof JSObject api) {
             reader = api;
+            applyTextScale();
             ((EventTarget) engine.getDocument()).addEventListener("click", clickListener, false);
             applyTheme(themes.currentMarkdownTheme());
             flush();
@@ -154,6 +159,15 @@ public final class ReadingView extends BorderPane {
             setCenter(new Label("无法加载阅读区，请检查应用资源。"));
             LOG.error("阅读页面初始化失败", engine.getLoadWorker().getException());
         }
+    }
+
+    private void applyTextScale() {
+        if (reader == null || !ReadingFonts.USE_WINDOWS_FONT) return;
+        // 125% 下 WebKit 报告的 devicePixelRatio 为 2，按实际窗口缩放选择实测字号。
+        var root = engine.getDocument().getDocumentElement();
+        Number scale = outputScale.getValue();
+        if (scale != null && scale.doubleValue() == 1.25) root.setAttribute("data-yahei-125", "");
+        else root.removeAttribute("data-yahei-125");
     }
 
     private void applyTheme(MarkdownRenderService.Theme theme) {

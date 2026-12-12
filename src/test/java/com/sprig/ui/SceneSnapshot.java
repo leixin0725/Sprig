@@ -2,7 +2,7 @@ package com.sprig.ui;
 
 /** 仅在显式启用视觉验收时保存临时测试窗口。 */
 final class SceneSnapshot {
-    static void save(javafx.stage.Stage stage, String name) throws Exception {
+    static void save(javafx.stage.Window stage, String name) throws Exception {
         var image = stage.getScene().snapshot(null);
         int width = (int) image.getWidth(), height = (int) image.getHeight();
         var png = new java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_RGB);

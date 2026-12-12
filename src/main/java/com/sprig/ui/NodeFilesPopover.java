@@ -1,6 +1,7 @@
 package com.sprig.ui;
 
 import com.sprig.application.WorkspaceFileService.WorkspaceFileEntry;
+import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
 import javafx.scene.input.MouseButton;
@@ -25,8 +26,15 @@ final class NodeFilesPopover {
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.getStyleClass().add("summary-scroll");
-        var card = new StackPane(scroll);
+        // 阴影只合成背景，避免将文字一起绘制到离屏纹理。
+        var background = new Region();
+        background.getStyleClass().add("summary-background");
+        background.setMouseTransparent(true);
+        var content = new StackPane(scroll);
+        content.getStyleClass().add("summary-content");
+        var card = new StackPane(background, content);
         card.getStyleClass().addAll("root", "file-summary");
+        popup.getScene().getRoot().getStyleClass().add("summary-popup");
         popup.getContent().add(card);
         popup.setAutoHide(true);
         popup.setHideOnEscape(true);
@@ -56,8 +64,18 @@ final class NodeFilesPopover {
         scroll.setPrefViewportWidth(Math.min(306, Math.max(120, scene.getWidth() - 60)));
         scroll.setMaxHeight(Math.max(100, Math.min(460, scene.getHeight() - 120)));
         body.getChildren().setAll(new Label("正在读取…"));
-        popup.show(button, bounds.getMaxX(), bounds.getMaxY() + 6);
+        popup.show(button, anchorX(bounds), anchorY(bounds));
         refresh();
+    }
+
+    private double anchorX(Bounds bounds) {
+        double scale = button.getScene().getWindow().getOutputScaleX();
+        return Math.round(bounds.getMaxX() * scale) / scale;
+    }
+
+    private double anchorY(Bounds bounds) {
+        double scale = button.getScene().getWindow().getOutputScaleY();
+        return Math.round((bounds.getMaxY() + 6) * scale) / scale;
     }
 
     private void position() {
@@ -65,8 +83,8 @@ final class NodeFilesPopover {
         var bounds = button.localToScreen(button.getBoundsInLocal());
         if (bounds == null) hide();
         else {
-            popup.setAnchorX(bounds.getMaxX());
-            popup.setAnchorY(bounds.getMaxY() + 6);
+            popup.setAnchorX(anchorX(bounds));
+            popup.setAnchorY(anchorY(bounds));
         }
     }
 
