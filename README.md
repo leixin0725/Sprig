@@ -125,6 +125,7 @@ Sprig/
   ```powershell
   .\mvnw.cmd "-Dtest=WorkbenchScenario" test
   ```
+- **混合 DPI 双屏复测**。在缩放比例不同的 Windows 显示器上打开含消息的对话，按住标题栏快速往返跨屏，分别在两屏松手。拖动中观察文字和控件是否同步缩放，松手后确认消息右侧、输入框和状态栏完整可见。再用最大化窗口通过 `Win+Shift+方向键` 往返验证。
 - **启动正式桌面应用**（数据默认持久化于 `%USERPROFILE%\.sprig`）：
   ```powershell
   .\mvnw.cmd javafx:run

@@ -101,7 +101,8 @@ final class Win32WindowPlacement {
 
     void preparePosition(Pointer previous, LPARAM param) {
         boolean maximized = User32Ex.INSTANCE.IsZoomed(hwnd);
-        if (!applying && !maximized && !arranged()) return;
+        boolean dragging = origin != null && moving;
+        if (!dragging && !applying && !maximized && !arranged()) return;
         WindowPos pos = new WindowPos(new Pointer(param.longValue()));
         if ((pos.flags & (WinUser.SWP_NOMOVE | WinUser.SWP_NOSIZE)) != 0) return;
         RECT proposed = pos.bounds();
@@ -114,6 +115,28 @@ final class Win32WindowPlacement {
         }
         // JavaFX 21.0.5（2026-12-12 实测）：GlassWindow.cpp 在 WM_SIZING 后按给定矩形
         // 选屏，否则 WinWindow.notifyMoving 会按旧逻辑尺寸放大候选区域，导致高 DPI 屏命中率不足。
+        notifySizing(previous, proposed);
+    }
+
+    void syncScreenBeforeResize(Pointer previous, double outputScale) {
+        if ((origin == null && !applying) || User32Ex.INSTANCE.IsIconic(hwnd)) return;
+        int dpi = User32Ex.INSTANCE.GetDpiForWindow(hwnd);
+        if (dpi <= 0 || dpi == Math.round(outputScale * 96)) return;
+        MONITORINFO target = current();
+        if (target == null) return;
+
+        // 拖动中 Windows 已切换 DPI，Glass 可能还在等待更多窗口面积进入目标屏。
+        // 在 WM_SIZE 换算逻辑尺寸前只向 Glass 提供选屏矩形，不移动系统窗口或改变鼠标锚点。
+        WindowPos hint = new WindowPos();
+        hint.hwnd = hwnd;
+        hint.flags = WinUser.SWP_NOACTIVATE | WinUser.SWP_NOZORDER;
+        hint.setBounds(target.rcWork);
+        notifySizing(previous, target.rcWork);
+        User32.INSTANCE.CallWindowProc(previous, hwnd, Win32WindowBridge.WM_WINDOWPOSCHANGING,
+                new WPARAM(0), new LPARAM(Pointer.nativeValue(hint.getPointer())));
+    }
+
+    private void notifySizing(Pointer previous, RECT proposed) {
         proposed.write();
         User32.INSTANCE.CallWindowProc(previous, hwnd, Win32WindowBridge.WM_SIZING, new WPARAM(WMSZ_BOTTOMRIGHT),
                 new LPARAM(Pointer.nativeValue(proposed.getPointer())));
@@ -149,6 +172,8 @@ final class Win32WindowPlacement {
         public HWND hwnd;
         public HWND after;
         public int x, y, cx, cy, flags;
+
+        WindowPos() {}
 
         WindowPos(Pointer pointer) {
             super(pointer);

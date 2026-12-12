@@ -60,7 +60,8 @@ final class Win32WindowBridge {
     static final int HTBOTTOMLEFT = 16;
     static final int HTBOTTOMRIGHT = 17;
 
-    private static final int WM_WINDOWPOSCHANGING = 0x0046;
+    private static final int WM_SIZE = 0x0005;
+    static final int WM_WINDOWPOSCHANGING = 0x0046;
     private static final int WM_ENTERSIZEMOVE = 0x0231;
     private static final int WM_EXITSIZEMOVE = 0x0232;
     static final int WM_SIZING = 0x0214;
@@ -307,6 +308,7 @@ final class Win32WindowBridge {
                 case WM_MOVING -> placement.moving();
                 case WM_SIZING -> placement.sizing();
                 case WM_EXITSIZEMOVE -> placement.end();
+                case WM_SIZE -> placement.syncScreenBeforeResize(oldWndProc, stage.getOutputScaleX());
                 case WM_WINDOWPOSCHANGING -> placement.preparePosition(oldWndProc, lParam);
             }
             return switch (uMsg) {
