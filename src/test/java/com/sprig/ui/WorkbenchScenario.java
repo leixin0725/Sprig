@@ -144,8 +144,11 @@ public final class WorkbenchScenario {
     private static void checkThemeSwitch() throws Exception {
         chooseTheme(AppTheme.DARK, 110, ButtonType.OK);
         waitFor(() -> ctx.settingsService().getSettings().theme() == AppTheme.DARK);
-        chooseTheme(AppTheme.LIGHT, 125, ButtonType.CANCEL);
-        waitFor(() -> w.themeManager.currentTheme() == AppTheme.DARK);
+        for (int zoom : new int[]{80, 90, 125, 150}) {
+            chooseTheme(AppTheme.LIGHT, zoom, ButtonType.CANCEL);
+            waitFor(() -> w.themeManager.currentTheme() == AppTheme.DARK);
+            fx(() -> { assertZoom(110); return null; });
+        }
         fx(() -> {
             assertTheme(AppTheme.DARK);
             assertZoom(110);
@@ -206,6 +209,7 @@ public final class WorkbenchScenario {
 
     private static void assertZoom(int percent) {
         w.applyCss();
+        w.getScene().getRoot().layout();
         assertEquals(1, w.getLocalToSceneTransform().getMxx(), .001);
         assertEquals(14.3 * percent / 100, ((javafx.scene.control.ListCell<?>) w.lookup(".workspace-selector .list-cell")).getFont().getSize(), .02);
         w.lookupAll(".web-view").forEach(view -> {
