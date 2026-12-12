@@ -122,9 +122,32 @@ public final class MainWindow extends BorderPane {
 
     private SceneData load(Workspace ws) {
         var root = workspaces.getOrEnsureRootNode(ws);
-        var paths = files.listFiles(ws.id(), null, false).stream()
+        var entries = files.listFiles(ws.id(), null, false);
+        state.syncFiles(ws.id(), files.identities(ws.id(), entries), Map.of());
+        var paths = entries.stream()
                 .map(WorkspaceFileService.WorkspaceFileEntry::relativePath).collect(Collectors.toSet());
         return new SceneData(root, topics.listAllNodes(ws.id()), paths, state.load(ws.id()), state.drafts(ws.id()));
+    }
+
+    void moveFile(String from, String to) {
+        if (from.equals(to) || loading) return;
+        if (!running.isEmpty()) {
+            tasks.error(new SprigException("请等待当前请求结束后再移动文件"));
+            return;
+        }
+        if (!bench.canLeave()) return;
+        Workspace ws = current;
+        save();
+        loading = true;
+        setDisable(true);
+        tasks.run(() -> {
+            String id = ws.id();
+            files.moveFile(id, from, to, () -> {
+                var entries = files.listFiles(id, null, false);
+                state.syncFiles(id, files.identities(id, entries), Map.of(from, to));
+            });
+            return load(ws);
+        }, data -> display(ws, data), this::loadFailed);
     }
 
     private void switchTo(Workspace ws) {

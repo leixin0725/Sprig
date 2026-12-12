@@ -261,6 +261,68 @@ public final class WorkspaceFileService {
         }
     }
 
+    public java.util.Map<String, String> identities(String workspace, List<WorkspaceFileEntry> entries) {
+        Path root = requireWorkspaceRoot(workspace);
+        var keys = new java.util.HashMap<String, String>();
+        for (var file : entries) {
+            if (file.cognitionFile()) continue;
+            try {
+                var attrs = Files.readAttributes(root.resolve(file.relativePath()),
+                        java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (attrs.isRegularFile()) {
+                    String key = com.sprig.persistence.FileIdentity.read(root.resolve(file.relativePath()), attrs);
+                    if (key != null) keys.put(file.relativePath(), key);
+                }
+            } catch (IOException ignored) {
+                // 列表生成后文件可能已移走，不能据此猜测目标。
+            }
+        }
+        return keys;
+    }
+
+    public void moveFile(String workspace, String from, String to, Runnable relink) {
+        Path root = requireWorkspaceRoot(workspace);
+        Path source = movable(root, from);
+        Path target = movable(root, to);
+        if (source.equals(target)) throw new SprigException("请选择不同的名称或位置");
+        ReentrantLock first = fileLocks.computeIfAbsent(source.compareTo(target) < 0 ? source : target, k -> new ReentrantLock());
+        ReentrantLock second = fileLocks.computeIfAbsent(source.compareTo(target) < 0 ? target : source, k -> new ReentrantLock());
+        first.lock();
+        second.lock();
+        try {
+            if (!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) throw new SprigException("源文件已不可用");
+            Files.createDirectories(target.getParent());
+            Files.move(source, target);
+            try {
+                relink.run();
+            } catch (RuntimeException failure) {
+                try {
+                    Files.move(target, source);
+                } catch (IOException rollback) {
+                    failure.addSuppressed(rollback);
+                    throw new SprigException("恢复失败，文件现位于 " + to, failure);
+                }
+                throw failure;
+            }
+        } catch (java.nio.file.FileAlreadyExistsException ex) {
+            throw new SprigException("目标已存在，请更换名称", ex);
+        } catch (IOException ex) {
+            throw new SprigException("移动失败：" + ex.getMessage(), ex);
+        } finally {
+            second.unlock();
+            first.unlock();
+        }
+    }
+
+    private static Path movable(Path root, String path) {
+        Path resolved = resolveAllowedTextPath(root, path);
+        if (!root.relativize(resolved).toString().replace('\\', '/').equals(path)
+                || NioWorkspaceStorage.COGNITION_FILE_NAME.equalsIgnoreCase(resolved.getFileName().toString())) {
+            throw new SprigException("不能移动认知文件或使用非规范路径");
+        }
+        return resolved;
+    }
+
     public WorkspaceFileEntry importFile(String workspaceId, String targetRelativeDir, Path externalSource) {
         Objects.requireNonNull(externalSource, "externalSource must not be null");
         if (!Files.isRegularFile(externalSource)) {

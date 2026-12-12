@@ -23,6 +23,13 @@ public interface MessageRepository {
 
     void createPendingTurn(ChatMessage userMessage, ChatMessage assistantPlaceholder, ChatRequestRecord requestRecord);
 
+    default void createPendingTurn(ChatMessage user, ChatMessage assistant, ChatRequestRecord request,
+                                   List<String> files) {
+        createPendingTurn(user, assistant, request);
+    }
+
+    default List<String> fileSources(String nodeId) { return List.of(); }
+
     void prepareRetryTurn(String requestId, String assistantMessageId, RequestStatus status);
 
     void updateRequestAndAssistant(

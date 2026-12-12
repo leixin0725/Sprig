@@ -78,6 +78,53 @@ final class WorkbenchState {
         return Double.isFinite(value) && value > 0;
     }
 
+    void syncFiles(String ws, Map<String, String> keys, Map<String, String> explicit) {
+        var previous = repo.identities(ws);
+        if (explicit.isEmpty() && previous.equals(keys)) return;
+        Map<String, String> moves = new HashMap<>(explicit);
+        Map<String, String> unique = new HashMap<>();
+        keys.forEach((path, id) -> unique.merge(id, path, (a, b) -> ""));
+        previous.forEach((path, id) -> {
+            String next = unique.get(id);
+            if (!keys.containsKey(path) && next != null && !next.isEmpty() && !previous.containsKey(next)) {
+                moves.putIfAbsent(path, next);
+            }
+        });
+        if (moves.isEmpty()) {
+            repo.syncFiles(ws, keys, moves, null, Map.of());
+            return;
+        }
+        String layout = remap(repo.loadLayout(ws), moves);
+        var drafts = new HashMap<>(repo.loadDrafts(ws));
+        drafts.replaceAll((node, json) -> remap(json, moves));
+        repo.syncFiles(ws, keys, moves, layout, drafts);
+    }
+
+    private String remap(String json, Map<String, String> moves) {
+        if (json == null) return null;
+        try {
+            var tree = JSON.readTree(json);
+            remapNode(tree, moves);
+            return encode(tree);
+        } catch (JsonProcessingException ex) {
+            throw new SprigException("无法更新工作现场的文件引用", ex);
+        }
+    }
+
+    private void remapNode(com.fasterxml.jackson.databind.JsonNode node, Map<String, String> moves) {
+        if (node instanceof com.fasterxml.jackson.databind.node.ObjectNode object) {
+            if (object.path("file").asBoolean() && moves.containsKey(object.path("id").asText())) {
+                object.put("id", moves.get(object.path("id").asText()));
+            }
+            String target = moves.get(object.path("target").asText());
+            if ("FILE".equals(object.path("type").asText()) && target != null) {
+                object.put("target", target);
+                object.put("label", target);
+            }
+        }
+        node.forEach(child -> remapNode(child, moves));
+    }
+
     Snapshot load(String ws) {
         Layout layout = decode(repo.loadLayout(ws), Layout.class);
         if (layout == null || layout.version() != VERSION) return null;

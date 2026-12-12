@@ -8,6 +8,7 @@
 
 ## D02 · 双轨持久化：SQLite 管理状态 + 真实文件系统存放资源
 - **决策**：工作区、话题树关系、对话消息、请求状态、固定引用、工具事件、提议决议与工作现场由 SQLite 承担（[DatabaseManager.java](src/main/java/com/sprig/persistence/DatabaseManager.java)）；节点认知（`cognition.md`）与普通 UTF-8 文本 资料直接落盘于真实目录（[NioWorkspaceStorage.java](src/main/java/com/sprig/persistence/NioWorkspaceStorage.java)），不维护文件内容数据库副本。
+- 文件来源随用户消息写入 `message_files`，仅保存显式临时与固定文件引用。旧消息没有保存的临时引用无法追溯。工作区打开时用 `file_identities` 的文件系统标识识别唯一的同卷路径变化。应用内移动明确提供新旧路径，在同一 SQLite 事务内同步固定引用、消息来源、草稿与布局，事务失败时尝试移回原位。
 - **工程约束**：
   - 每条连接强制开启 `PRAGMA foreign_keys = ON` 与 `busy_timeout = 5000`，主库开启 `WAL`。
   - 所有 `TEXT PRIMARY KEY` 显式声明 `NOT NULL`（规避 SQLite 默认允许文本主键为 `NULL` 的特性）。

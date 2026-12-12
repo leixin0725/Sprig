@@ -140,6 +140,10 @@ public final class ChatService implements AutoCloseable {
         return activeByNode.containsKey(nodeId);
     }
 
+    public List<String> fileSources(String nodeId) {
+        return messageRepository.fileSources(nodeId);
+    }
+
     public RequestInspection getLastInspection(String nodeId) {
         return nodeId == null ? null : lastInspectionByNode.get(nodeId);
     }
@@ -196,7 +200,10 @@ public final class ChatService implements AutoCloseable {
         ChatRequestRecord requestRecord = new ChatRequestRecord(
                 requestId, workspaceId, nodeId, userMsgId, assistantMsgId, RequestStatus.PENDING, null, now, now);
 
-        messageRepository.createPendingTurn(userMsg, assistantPlaceholder, requestRecord);
+        List<String> files = temporaryReferences == null ? List.of() : temporaryReferences.stream()
+                .filter(ref -> ref.targetType() == com.sprig.domain.ReferenceTargetType.FILE)
+                .map(ContextReference::targetRef).distinct().toList();
+        messageRepository.createPendingTurn(userMsg, assistantPlaceholder, requestRecord, files);
         workspaceRepository.touchUpdatedAt(workspaceId);
 
         List<ChatMessage> history = messageRepository.findByNodeId(nodeId).stream()

@@ -94,6 +94,49 @@ public final class SqliteMessageRepository implements MessageRepository {
             ChatMessage userMessage,
             ChatMessage assistantPlaceholder,
             ChatRequestRecord requestRecord) {
+        createPendingTurn(userMessage, assistantPlaceholder, requestRecord, List.of());
+    }
+
+    @Override
+    public List<String> fileSources(String nodeId) {
+        String sql = """
+                SELECT path FROM message_files JOIN chat_messages ON message_id = id
+                WHERE node_id = ? GROUP BY path ORDER BY MAX(seq) DESC, path
+                """;
+        try (var conn = databaseManager.openConnection(); var query = conn.prepareStatement(sql)) {
+            query.setString(1, nodeId);
+            List<String> result = new ArrayList<>();
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) result.add(rows.getString(1));
+            }
+            return result;
+        } catch (SQLException ex) {
+            throw new SprigException("无法读取文件来源", ex);
+        }
+    }
+
+    private void recordFiles(Connection conn, ChatMessage user, List<String> paths) throws SQLException {
+        try (var insert = conn.prepareStatement("INSERT OR IGNORE INTO message_files VALUES (?, ?)")) {
+            for (String path : paths) {
+                insert.setString(1, user.id());
+                insert.setString(2, path);
+                insert.addBatch();
+            }
+            insert.executeBatch();
+        }
+        try (var pinned = conn.prepareStatement("""
+                INSERT OR IGNORE INTO message_files SELECT ?, target_ref FROM node_references
+                WHERE node_id = ? AND target_type = 'FILE'
+                """)) {
+            pinned.setString(1, user.id());
+            pinned.setString(2, user.nodeId());
+            pinned.executeUpdate();
+        }
+    }
+
+    @Override
+    public void createPendingTurn(ChatMessage userMessage, ChatMessage assistantPlaceholder,
+                                  ChatRequestRecord requestRecord, List<String> files) {
         String nextSeqSql = "SELECT COALESCE(MAX(seq), 0) FROM chat_messages WHERE node_id = ?";
         String insertMsg = """
                 INSERT INTO chat_messages(id, node_id, request_id, role, content, status, error_message, seq, created_at)
@@ -120,6 +163,7 @@ public final class SqliteMessageRepository implements MessageRepository {
                     bindMessage(msgStmt, assistantPlaceholder, baseSeq + 2);
                     msgStmt.executeUpdate();
                 }
+                recordFiles(conn, userMessage, files);
                 try (PreparedStatement reqStmt = conn.prepareStatement(insertReq)) {
                     reqStmt.setString(1, requestRecord.id());
                     reqStmt.setString(2, requestRecord.workspaceId());
@@ -272,9 +316,14 @@ public final class SqliteMessageRepository implements MessageRepository {
                             null,
                             msg.createdAt());
                     bindMessage(stmt, cloned, seq++);
-                    stmt.addBatch();
+                    stmt.executeUpdate();
+                    try (var copy = conn.prepareStatement(
+                            "INSERT INTO message_files SELECT ?, path FROM message_files WHERE message_id = ?")) {
+                        copy.setString(1, cloned.id());
+                        copy.setString(2, msg.id());
+                        copy.executeUpdate();
+                    }
                 }
-                stmt.executeBatch();
                 conn.commit();
             } catch (SQLException ex) {
                 conn.rollback();
