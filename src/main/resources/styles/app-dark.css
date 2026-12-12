@@ -13,6 +13,8 @@
     -fx-selection-bar: #2F5E59;
     -fx-selection-bar-non-focused: #353535;
     -fx-font-family: "SprigSC400";
+    -sprig-tab-strip: #141414;
+    -sprig-tab-title: #F2F0EA;
     -sprig-surface: #212121;
     -sprig-line: #383838;
     -sprig-hover: #353535;

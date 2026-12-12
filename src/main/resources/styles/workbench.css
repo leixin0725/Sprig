@@ -50,28 +50,31 @@
 .chat-header .button.icon, .panel-header .button.icon { -fx-padding: 0.21em; }
 .mode-badge { -fx-padding: 0.14em 0.84em; -fx-pref-height: 1.82em; -fx-font-size: 0.923em; -fx-background-radius: 0; }
 .split-pane:vertical > .split-pane-divider { -fx-padding: 1 0; }
-.workbench-tabs { -fx-tab-min-height: 30; -fx-tab-max-height: 30; }
-.workbench-tabs > .tab-header-area { -fx-padding: 0.21em 0.28em 0 0.28em; }
-.workbench-tabs > .tab-header-area > .tab-header-background { -fx-background-color: -sprig-surface; }
+.workbench-tabs { -fx-tab-min-height: 2.38em; -fx-tab-max-height: 2.38em; }
+.workbench-tabs > .tab-header-area { -fx-padding: 0.28em 0.28em 0 0.28em; }
+.workbench-tabs > .tab-header-area > .tab-header-background { -fx-background-color: -sprig-tab-strip; }
 .workbench-tabs .tab {
-    -fx-background-color: -sprig-surface; -fx-padding: 0 0.28em 0 0.7em;
-    -fx-background-insets: 0 2 0 0; -fx-background-radius: 6 6 0 0; -fx-border-width: 0;
+    -fx-background-color: transparent; -fx-background-radius: 8 8 0 0;
+    -fx-background-insets: 0 1 0 0; -fx-padding: 0 0.42em 0 0.84em; -fx-border-width: 0;
 }
+.workbench-tabs .tab-caption { -fx-pref-width: 12em; }
+.workbench-tabs .tab-title { -fx-graphic-text-gap: 0.56em; -fx-text-fill: -fx-text-background-color; }
+.workbench-tabs .tab-title .glyph { -fx-font-size: 1.12em; }
 .workbench-tabs .tab:hover { -fx-background-color: -sprig-hover; }
-.workbench-tabs .tab:selected {
-    -fx-background-color: -sprig-line, -fx-background;
-    -fx-background-insets: 0 2 0 0, 1 3 0 1;
-    -fx-background-radius: 6 6 0 0, 5 5 0 0;
-}
-.workbench-tabs:active .tab:selected {
-    -fx-background-color: -sprig-accent, -fx-background;
-    -fx-background-insets: 0 2 0 0, 2 2 0 0;
-    -fx-background-radius: 6 6 0 0, 4 4 0 0;
-}
+.workbench-tabs .tab:selected { -fx-background-color: -fx-background; }
+.workbench-tabs .tab:selected .tab-title { -fx-font-family: "SprigSC600"; -fx-text-fill: -sprig-tab-title; }
+.workbench-tabs:active .tab:selected .tab-title .glyph { -fx-text-fill: -sprig-accent; }
+.workbench-tabs .tab.preview .tab-title { -fx-font-style: italic; -fx-opacity: .8; }
 .workbench-tabs .tab .focus-indicator { -fx-border-color: transparent; }
-.workbench-tabs .tab.preview .label { -fx-font-style: italic; -fx-opacity: .78; }
-.workbench-tabs .tab .icon { -fx-padding: 0.14em; }
+.workbench-tabs:focused > .tab-header-area .tab:selected .focus-indicator {
+    -fx-border-color: -sprig-accent; -fx-border-radius: 5;
+}
+.workbench-tabs .tab .button.icon {
+    -fx-min-width: 1.68em; -fx-pref-width: 1.68em; -fx-pref-height: 1.68em;
+    -fx-padding: 0; -fx-background-radius: 4;
+}
 .workbench-tabs .tab .icon .glyph { -fx-font-size: 1em; }
+.workbench-tabs .tab .button.icon:hover { -fx-background-color: -sprig-selected; }
 #drop-left, #drop-right, #drop-top, #drop-bottom, #drop-center { -fx-border-color: -sprig-accent; }
 #drop-left { -fx-border-width: 0 0 0 4; }
 #drop-right { -fx-border-width: 0 4 0 0; }

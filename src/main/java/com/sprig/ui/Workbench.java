@@ -219,9 +219,13 @@ final class Workbench extends BorderPane {
         tabs.put(key, tab);
         tab.getProperties().put("content", key);
         Label label = new Label(title.apply(key), symbol(key));
-        label.setMaxWidth(180);
+        label.getStyleClass().add("tab-title");
+        label.setMinWidth(0);
+        label.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(label, javafx.scene.layout.Priority.ALWAYS);
         tab.setUserData(label);
         HBox header = new HBox(4, label, Icons.button("x", "关闭", () -> close(key)));
+        header.getStyleClass().add("tab-caption");
         header.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
         tab.setGraphic(header);
         tab.setTooltip(new Tooltip(key.file() ? key.id() : title.apply(key)));
