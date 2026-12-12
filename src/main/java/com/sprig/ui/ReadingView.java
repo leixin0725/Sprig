@@ -57,6 +57,7 @@ public final class ReadingView extends BorderPane {
         this.themes = Objects.requireNonNull(themes);
         this.action = action;
         WebView web = new WebView();
+        web.zoomProperty().bind(themes.readingZoom);
         web.setContextMenuEnabled(false);
         web.setMinSize(0, 0);
         web.addEventFilter(DragEvent.DRAG_DROPPED, event -> {

@@ -53,6 +53,7 @@ final class Composer extends VBox {
             update();
             w.changed();
         });
+        input.fontProperty().addListener(o -> resizeInput());
         input.widthProperty().addListener(o -> resizeInput());
         input.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
         input.addEventFilter(KeyEvent.KEY_TYPED, e -> {
@@ -77,8 +78,9 @@ final class Composer extends VBox {
     private void resizeInput() {
         Text text = new Text(input.getText() + " ");
         text.setFont(input.getFont());
-        text.setWrappingWidth(Math.max(50, input.getWidth() - 30));
-        input.setPrefHeight(Math.clamp(text.getLayoutBounds().getHeight() + 20, 42, 150));
+        double em = input.getFont().getSize();
+        text.setWrappingWidth(Math.max(3 * em, input.getWidth() - 2 * em));
+        input.setPrefHeight(Math.clamp(text.getLayoutBounds().getHeight() + 1.4 * em, 3 * em, 11 * em));
     }
 
     private void submit() {

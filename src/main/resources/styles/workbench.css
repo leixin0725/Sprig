@@ -1,17 +1,20 @@
 /* 工作台密度和交互状态由两个主题共用。 */
-.root { -fx-font-size: 13px; }
-.top-bar { -fx-padding: 4 10 4 14; }
+.root { -fx-font-size: 14.3px; }
+.text-input { -fx-highlight-fill: -sprig-accent; -fx-highlight-text-fill: -fx-background; }
+.workspace-selector { -fx-pref-width: 15.38em; -fx-min-width: 5em; }
+.dialog-pane .grid-pane { -fx-hgap: 12; -fx-vgap: 8; }
+.top-bar { -fx-padding: 0.28em 0.84em 0.28em 1.12em; }
 .activity-bar {
-    -fx-alignment: top-center; -fx-padding: 8 0;
+    -fx-alignment: top-center; -fx-padding: 0.28em 0; -fx-pref-width: 3.36em;
     -fx-background-color: -sprig-surface; -fx-border-color: -sprig-line; -fx-border-width: 0 1 0 0;
 }
-.activity-bar .icon { -fx-pref-width: 32; -fx-pref-height: 32; }
-.glyph { -fx-font-family: "lucide"; -fx-font-size: 16px; -fx-text-fill: -fx-text-background-color; }
+.activity-bar .icon { -fx-pref-width: 2.52em; -fx-pref-height: 2.52em; }
+.glyph { -fx-font-family: "lucide"; -fx-font-size: 1.25em; -fx-text-fill: -fx-text-background-color; }
 .button, .combo-box-base {
     -fx-background-radius: 6; -fx-border-radius: 6;
 }
 .button.icon, .hyperlink {
-    -fx-padding: 4; -fx-background-color: transparent; -fx-background-radius: 6;
+    -fx-padding: 0.28em; -fx-background-color: transparent; -fx-background-radius: 6;
     -fx-border-color: transparent; -fx-border-width: 1; -fx-border-radius: 6; -fx-cursor: hand;
 }
 .button.icon:hover, .window-controls .button.icon.nc-hover, .hyperlink:hover, .menu-item:focused { -fx-background-color: -sprig-hover; }
@@ -20,7 +23,7 @@
 .button.icon:focused, .hyperlink:focused { -fx-border-color: -sprig-accent; }
 .button.icon:disabled { -fx-opacity: .43; }
 .danger .glyph, .danger .label { -fx-text-fill: -sprig-danger; }
-.button.primary-button.icon { -fx-background-color: -sprig-accent; -fx-padding: 5 8; }
+.button.primary-button.icon { -fx-background-color: -sprig-accent; -fx-padding: 0.35em 0.56em; }
 .button.primary-button.icon .glyph { -fx-text-fill: -fx-background; }
 .button.primary-button.icon:hover { -fx-background-color: derive(-sprig-accent, 12%); }
 .text-field, .password-field, .text-area { -fx-background-radius: 8; -fx-border-radius: 8; }
@@ -34,18 +37,18 @@
     -fx-background-color: -sprig-selected; -fx-text-fill: -fx-text-background-color;
 }
 .tree-cell .tree-disclosure-node .arrow { -fx-background-color: -fx-text-background-color; }
-.titled-pane > .title { -fx-padding: 4 9; -fx-background-color: -sprig-surface; -fx-font-weight: bold; }
+.titled-pane > .title { -fx-padding: 0.42em 0.84em; -fx-background-color: -sprig-surface; -fx-font-weight: bold; }
 .titled-pane > .content { -fx-border-width: 0; -fx-background-color: -sprig-surface; }
-.panel-header, .chat-header { -fx-padding: 1 6; -fx-background-color: -sprig-surface; }
-.chat-header .hyperlink { -fx-text-fill: -sprig-accent; -fx-padding: 2; }
-.chat-header .button.icon, .panel-header .button.icon { -fx-padding: 3; }
-.mode-badge { -fx-padding: 2 10; -fx-pref-height: 22; -fx-font-size: 12px; -fx-background-radius: 0; }
+.panel-header, .chat-header { -fx-padding: 0.28em 0.84em; -fx-background-color: -fx-background; }
+.chat-header .hyperlink { -fx-text-fill: -sprig-accent; -fx-padding: 0.14em; }
+.chat-header .button.icon, .panel-header .button.icon { -fx-padding: 0.21em; }
+.mode-badge { -fx-padding: 0.14em 0.84em; -fx-pref-height: 1.82em; -fx-font-size: 0.923em; -fx-background-radius: 0; }
 .split-pane:vertical > .split-pane-divider { -fx-padding: 1 0; }
 .workbench-tabs { -fx-tab-min-height: 30; -fx-tab-max-height: 30; }
-.workbench-tabs > .tab-header-area { -fx-padding: 3 4 0 4; }
+.workbench-tabs > .tab-header-area { -fx-padding: 0.21em 0.28em 0 0.28em; }
 .workbench-tabs > .tab-header-area > .tab-header-background { -fx-background-color: -sprig-surface; }
 .workbench-tabs .tab {
-    -fx-background-color: -sprig-surface; -fx-padding: 0 4 0 10;
+    -fx-background-color: -sprig-surface; -fx-padding: 0 0.28em 0 0.7em;
     -fx-background-insets: 0 2 0 0; -fx-background-radius: 6 6 0 0; -fx-border-width: 0;
 }
 .workbench-tabs .tab:hover { -fx-background-color: -sprig-hover; }
@@ -61,30 +64,30 @@
 }
 .workbench-tabs .tab .focus-indicator { -fx-border-color: transparent; }
 .workbench-tabs .tab.preview .label { -fx-font-style: italic; -fx-opacity: .78; }
-.workbench-tabs .tab .icon { -fx-padding: 2; }
-.workbench-tabs .tab .icon .glyph { -fx-font-size: 13px; }
+.workbench-tabs .tab .icon { -fx-padding: 0.14em; }
+.workbench-tabs .tab .icon .glyph { -fx-font-size: 1em; }
 #drop-left, #drop-right, #drop-top, #drop-bottom, #drop-center { -fx-border-color: -sprig-accent; }
 #drop-left { -fx-border-width: 0 0 0 4; }
 #drop-right { -fx-border-width: 0 4 0 0; }
 #drop-top { -fx-border-width: 4 0 0 0; }
 #drop-bottom { -fx-border-width: 0 0 4 0; }
 .composer {
-    -fx-padding: 6 10; -fx-border-insets: 4 8 8 8; -fx-background-insets: 4 8 8 8;
+    -fx-padding: 0.56em 1.4em 1.12em 1.4em; -fx-border-insets: 4 12 8 12; -fx-background-insets: 4 12 8 12;
     -fx-background-radius: 8; -fx-border-radius: 8; -fx-background-color: -fx-control-inner-background;
     -fx-border-color: -sprig-line;
 }
 .composer .text-area, .composer .text-area .content, .composer .text-area .viewport {
-    -fx-background-color: transparent; -fx-border-color: transparent; -fx-padding: 3;
+    -fx-background-color: transparent; -fx-border-color: transparent; -fx-padding: 0.21em;
 }
-.composer .text-area { -fx-font-size: 14px; }
-.composer .chip { -fx-padding: 0 3 0 6; -fx-background-color: -sprig-selected; -fx-background-radius: 6; }
-.composer .chip .label { -fx-font-size: 12px; }
-.usage-bar { -fx-padding: 0 10 5 10; -fx-spacing: 3; -fx-alignment: center-left; }
+.composer .text-area { -fx-font-size: 1.077em; }
+.composer .chip { -fx-padding: 0 0.21em 0 0.42em; -fx-background-color: -sprig-selected; -fx-background-radius: 6; }
+.composer .chip .label { -fx-font-size: 0.923em; }
+.usage-bar { -fx-padding: 0 0.84em 0.28em 0.84em; -fx-spacing: 3; -fx-alignment: center-left; }
 .usage-summary {
-    -fx-font-size: 12px; -fx-padding: 3 6; -fx-background-radius: 5;
+    -fx-font-size: 0.923em; -fx-padding: 0.21em 0.42em; -fx-background-radius: 5;
     -fx-text-fill: -fx-text-background-color; -fx-opacity: .8;
 }
-.usage-summary .glyph { -fx-font-size: 13px; }
+.usage-summary .glyph { -fx-font-size: 1em; }
 .usage-summary:hover { -fx-background-color: -sprig-hover; -fx-opacity: 1; }
 .usage-track, .usage-arc { -fx-stroke-width: 2; -fx-fill: transparent; -fx-stroke: -fx-text-background-color; }
 .usage-track { -fx-opacity: .25; }
@@ -93,12 +96,12 @@
 .usage-danger { -fx-text-fill: -sprig-danger; }
 .usage-danger .usage-arc { -fx-stroke: -sprig-danger; }
 .usage-card {
-    -fx-padding: 12 14; -fx-pref-width: 312; -fx-background-color: -sprig-surface;
+    -fx-padding: 0.84em 0.98em; -fx-pref-width: 24em; -fx-background-color: -sprig-surface;
     -fx-border-color: -sprig-line; -fx-background-radius: 10; -fx-border-radius: 10;
 }
 .usage-card .label { -fx-text-fill: -fx-text-background-color; }
 .usage-heading {
-    -fx-font-weight: bold; -fx-padding: 2 0 8 0;
+    -fx-font-weight: bold; -fx-padding: 0.14em 0 0.56em 0;
     -fx-border-color: -sprig-line; -fx-border-width: 0 0 1 0;
 }
 .usage-scale { -fx-background-color: -sprig-line; }
@@ -106,16 +109,16 @@
 .usage-source-1 { -fx-fill: #a58ae8; }
 .usage-source-2 { -fx-fill: #528de8; }
 .usage-source-3 { -fx-fill: #36aa92; }
-.document-text { -fx-font-size: 15px; }
-.context-menu { -fx-background-radius: 8; -fx-border-radius: 8; -fx-padding: 4; -fx-border-color: -sprig-line; }
+.document-text { -fx-font-size: 1.154em; }
+.context-menu { -fx-background-radius: 8; -fx-border-radius: 8; -fx-padding: 0.28em; -fx-border-color: -sprig-line; }
 .menu-item { -fx-background-radius: 6; }
 .dialog-pane { -fx-background-radius: 8; -fx-border-radius: 8; }
 .tooltip {
-    -fx-background-radius: 6; -fx-border-radius: 6; -fx-padding: 5 8;
+    -fx-background-radius: 6; -fx-border-radius: 6; -fx-padding: 0.35em 0.56em;
     -fx-background-color: -sprig-surface; -fx-text-fill: -fx-text-background-color;
     -fx-border-color: -sprig-line; -fx-border-width: 1;
 }
-.combo-box-popup .list-view { -fx-background-radius: 8; -fx-border-radius: 8; -fx-padding: 4; }
+.combo-box-popup .list-view { -fx-background-radius: 8; -fx-border-radius: 8; -fx-padding: 0.28em; }
 .scroll-bar { -fx-background-color: transparent; }
 .scroll-bar .track { -fx-background-color: transparent; -fx-border-color: transparent; }
 .scroll-bar .increment-button, .scroll-bar .decrement-button { -fx-padding: 0; -fx-pref-width: 0; -fx-pref-height: 0; }
@@ -126,8 +129,8 @@
 .top-bar .combo-box { -fx-background-color: -sprig-hover; -fx-border-color: transparent; -fx-background-radius: 6; -fx-border-radius: 6; }
 
 .window-controls .button.icon {
-    -fx-min-width: 35px;
-    -fx-min-height: 27px;
+    -fx-min-width: 2.69em;
+    -fx-min-height: 2.08em;
 }
 .window-controls .window-close:hover {
     -fx-background-color: -sprig-danger;
@@ -142,16 +145,16 @@
 .global-files .list-cell:filled:hover, .summary-file:hover { -fx-background-color: -sprig-hover; }
 .global-files .list-cell:filled:selected { -fx-background-color: -sprig-selected; }
 .file-summary {
-    -fx-padding: 12 10; -fx-background-color: -sprig-surface; -fx-background-radius: 16;
+    -fx-padding: 0.84em 0.7em; -fx-background-color: -sprig-surface; -fx-background-radius: 16;
     -fx-border-color: -sprig-line; -fx-border-radius: 16;
     -fx-effect: dropshadow(gaussian, rgba(0,0,0,.22), 18, 0, 0, 5);
 }
 .summary-scroll, .summary-scroll .viewport { -fx-background-color: transparent; -fx-padding: 0; }
-.summary-scroll .separator { -fx-padding: 5 4; }
-.summary-heading { -fx-padding: 2 6; -fx-font-weight: bold; -fx-opacity: .7; }
-.summary-file { -fx-padding: 6; -fx-graphic-text-gap: 10; -fx-background-radius: 6; -fx-cursor: hand; }
+.summary-scroll .separator { -fx-padding: 0.35em 0.28em; }
+.summary-heading { -fx-padding: 0.14em 0.42em; -fx-font-weight: bold; -fx-opacity: .7; }
+.summary-file { -fx-padding: 0.42em; -fx-graphic-text-gap: 10; -fx-background-radius: 6; -fx-cursor: hand; }
 .file-hint {
-    -fx-padding: 5 10; -fx-background-radius: 8; -fx-background-color: -sprig-accent;
+    -fx-padding: 0.35em 0.7em; -fx-background-radius: 8; -fx-background-color: -sprig-accent;
     -fx-text-fill: -sprig-surface; -fx-font-weight: bold;
 }
 *:file-over { -fx-border-color: -sprig-accent; -fx-border-width: 2; -fx-border-radius: 8; }

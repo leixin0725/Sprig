@@ -27,11 +27,10 @@ final class Sidebar extends BorderPane {
         columns.widthProperty().addListener((o, old, size) -> {
             if (old.doubleValue() == 0 && size.doubleValue() > 0) resize();
         });
-        VBox bar = new VBox(6, Icons.button("panel-left", "切换侧栏 (Ctrl+B)", this::toggle),
+        VBox bar = new VBox(4, Icons.button("panel-left", "切换侧栏 (Ctrl+B)", this::toggle),
                 Icons.button("messages-square", "话题", () -> reveal(tree)),
                 Icons.button("folder", "工作区文件", () -> reveal(documents)));
         bar.getStyleClass().add("activity-bar");
-        bar.setPrefWidth(44);
         setLeft(bar);
         setCenter(columns);
     }
@@ -39,13 +38,12 @@ final class Sidebar extends BorderPane {
     private TitledPane section(String name, Node node) {
         TitledPane pane = new TitledPane(name, node);
         pane.setAnimated(false);
-        pane.setMinHeight(26);
         pane.expandedProperty().addListener((o, old, expanded) -> {
             if (!expanded && panels.getDividerPositions().length > 0 && panels.getHeight() > 0) {
                 double value = panels.getDividerPositions()[0];
                 if (value > .1 && value < .9) ratio = value;
             }
-            pane.setMaxHeight(expanded ? Double.MAX_VALUE : 28);
+            pane.setMaxHeight(expanded ? Double.MAX_VALUE : USE_PREF_SIZE);
             if (expanded) panels.setDividerPosition(0, ratio);
         });
         return pane;

@@ -124,6 +124,16 @@ public final class DatabaseManager {
                         value TEXT NOT NULL
                     );
                     """);
+            // 旧档位按 110% 新基准折算到最近档位，旧默认值随新默认值升级。
+            stmt.execute("""
+                    UPDATE app_settings SET key = 'ui.zoom_percent.v2',
+                        value = CASE value
+                            WHEN '80' THEN '80' WHEN '90' THEN '80'
+                            WHEN '125' THEN '110' WHEN '150' THEN '125'
+                            ELSE '100' END
+                    WHERE key = 'ui.zoom_percent'
+                      AND NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'ui.zoom_percent.v2')
+                    """);
             ensureForkKind(stmt);
             createChatEvents(stmt);
             createModelUsage(stmt);

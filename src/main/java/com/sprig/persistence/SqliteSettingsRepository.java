@@ -25,7 +25,7 @@ public final class SqliteSettingsRepository implements SettingsRepository {
     private static final String KEY_MODEL_ID = "model.model_id";
     private static final String KEY_API_KEY = "model.api_key";
     private static final String KEY_WINDOW = "model.context_window_tokens";
-    private static final String KEY_ZOOM = "ui.zoom_percent";
+    private static final String KEY_ZOOM = "ui.zoom_percent.v2";
     private static final String KEY_THEME = "ui.theme";
 
     private final DatabaseManager db;

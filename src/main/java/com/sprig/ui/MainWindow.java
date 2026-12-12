@@ -42,7 +42,7 @@ public final class MainWindow extends BorderPane {
     private boolean loading;
     private boolean savingSettings;
     private final WindowSize windowSize;
-    private final ScaledWorkbench scaledView = new ScaledWorkbench(this);
+    private final ScaledWorkbench scaledView;
 
     MainWindow(WorkspaceService workspaces, TopicTreeService topics, WorkspaceFileService files,
                ReferenceService references, ChatService chat, SettingsService settingsService,
@@ -63,6 +63,7 @@ public final class MainWindow extends BorderPane {
         filesPanel.setCanDelete(path -> bench.pages().stream()
                 .filter(p -> p instanceof DocumentView d && d.path().equals(path)).allMatch(Workbench.Page::canClose));
         sidebar = new Sidebar(tree, filesPanel, bench);
+        scaledView = new ScaledWorkbench(this, themes);
         scaledView.setZoom(settingsService.getSettings().zoomPercent());
         initLayout();
         bindEvents();
@@ -74,9 +75,9 @@ public final class MainWindow extends BorderPane {
             public String toString(Workspace ws) { return ws == null ? "" : ws.name(); }
             public Workspace fromString(String s) { return null; }
         });
-        selector.setPrefWidth(200);
+        selector.getStyleClass().add("workspace-selector");
         HBox.setHgrow(titleDragArea, Priority.ALWAYS);
-        HBox header = new HBox(6, Icons.glyph("layers"), selector,
+        HBox header = new HBox(8, Icons.glyph("layers"), selector,
                 Icons.button("plus", "新建工作区", this::newWorkspace),
                 Icons.button("pencil", "编辑工作区（重命名）", this::renameWorkspace),
                 Icons.button("trash-2", "删除工作区", this::deleteWorkspace), titleDragArea,

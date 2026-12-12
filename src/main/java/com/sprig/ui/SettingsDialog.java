@@ -148,8 +148,8 @@ public final class SettingsDialog extends Dialog<AppSettings> {
         GridPane grid = new GridPane();
         grid.setHgap(12);
         grid.setVgap(10);
-        grid.setPadding(new Insets(14, 16, 10, 16));
-        grid.setPrefWidth(500);
+        grid.setPadding(new Insets(16, 16, 12, 16));
+        grid.setPrefWidth(550);
 
         grid.add(new Label("模型提供商:"), 0, 0);
         grid.add(cmbProvider, 1, 0);

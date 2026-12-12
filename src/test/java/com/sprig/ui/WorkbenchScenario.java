@@ -199,9 +199,13 @@ public final class WorkbenchScenario {
     }
 
     private static void assertZoom(int percent) {
-        assertEquals(percent / 100.0, w.getLocalToSceneTransform().getMxx(), .001);
-        w.lookupAll(".web-view").forEach(view ->
-                assertEquals(percent / 100.0, view.getLocalToSceneTransform().getMxx(), .001));
+        w.applyCss();
+        assertEquals(1, w.getLocalToSceneTransform().getMxx(), .001);
+        assertEquals(14.3 * percent / 100, ((javafx.scene.control.ListCell<?>) w.lookup(".workspace-selector .list-cell")).getFont().getSize(), .02);
+        w.lookupAll(".web-view").forEach(view -> {
+            assertEquals(1, view.getLocalToSceneTransform().getMxx(), .001);
+            assertEquals(percent / 100.0, ((javafx.scene.web.WebView) view).getZoom(), .001);
+        });
     }
 
     private static void checkWindowControls() throws Exception {

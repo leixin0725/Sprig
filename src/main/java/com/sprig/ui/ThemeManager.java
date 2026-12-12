@@ -1,6 +1,7 @@
 package com.sprig.ui;
 
 import com.sprig.domain.AppTheme;
+import javafx.beans.property.SimpleDoubleProperty;
 import javafx.scene.Scene;
 import javafx.scene.control.Dialog;
 import javafx.stage.Window;
@@ -20,6 +21,8 @@ import java.util.function.Consumer;
  * 全窗口主题管理器：同步切换主窗口 Scene、弹窗 DialogPane 与 Markdown WebView 样式。
  */
 public final class ThemeManager {
+
+    final SimpleDoubleProperty readingZoom = new SimpleDoubleProperty(1);
 
     private static final String WORKBENCH_CSS = stylesheetPath("/styles/workbench.css");
     private static final String LIGHT_CSS = stylesheetPath("/styles/app-light.css");
