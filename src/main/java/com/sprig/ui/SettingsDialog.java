@@ -147,7 +147,7 @@ public final class SettingsDialog extends Dialog<AppSettings> {
 
         GridPane grid = new GridPane();
         grid.setHgap(12);
-        grid.setVgap(10);
+        grid.setVgap(8);
         grid.setPadding(new Insets(16, 16, 12, 16));
         grid.setPrefWidth(550);
 
@@ -164,7 +164,7 @@ public final class SettingsDialog extends Dialog<AppSettings> {
         grid.add(lblKeyHint, 1, 5);
         grid.add(new Label("界面主题:"), 0, 6);
         grid.add(cmbTheme, 1, 6);
-        grid.add(new Label("全局缩放"), 0, 7);
+        grid.add(new Label("全局缩放:"), 0, 7);
         grid.add(cmbZoom, 1, 7);
 
         GridPane.setHgrow(cmbProvider, Priority.ALWAYS);

@@ -63,6 +63,7 @@ public final class ProbeApp extends Application {
         rawArea.setEditable(false);
         rawArea.setWrapText(true);
 
+        ReadingFonts.load();
         WebView webView = new WebView();
         WebEngine engine = webView.getEngine();
         // 禁用脚本与外部导航，仅用于本地渲染

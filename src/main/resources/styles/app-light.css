@@ -12,7 +12,7 @@
     -fx-faint-focus-color: rgba(122, 56, 63, 0.18);
     -fx-selection-bar: #7A383F;
     -fx-selection-bar-non-focused: #C9C3B8;
-    -fx-font-family: "Microsoft YaHei UI";
+    -fx-font-family: "SprigSC400";
     -sprig-surface: #DCD7CE;
     -sprig-line: #C7C1B6;
     -sprig-hover: #DDD7CD;
@@ -27,13 +27,6 @@
 .top-bar {
     -fx-background-color: #DCD7CE;
     -fx-border-color: #B8B2A8;
-    -fx-border-width: 0 0 1 0;
-}
-
-.panel-header,
-.chat-header {
-    -fx-background-color: #E0DCD3;
-    -fx-border-color: #C7C1B6;
     -fx-border-width: 0 0 1 0;
 }
 

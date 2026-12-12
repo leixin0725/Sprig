@@ -34,6 +34,7 @@ public final class ThemeManager {
     private volatile AppTheme currentTheme = AppTheme.LIGHT;
 
     public ThemeManager(AppTheme initialTheme) {
+        ReadingFonts.load();
         this.currentTheme = initialTheme == null ? AppTheme.LIGHT : initialTheme;
     }
 

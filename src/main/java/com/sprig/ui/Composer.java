@@ -2,6 +2,7 @@ package com.sprig.ui;
 
 import com.sprig.domain.*;
 import javafx.application.Platform;
+import javafx.css.PseudoClass;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
 import javafx.scene.input.KeyCode;
@@ -16,6 +17,7 @@ import static com.sprig.domain.ReferenceTargetType.*;
 
 /** 未发送内容归属于话题；页面关闭只解除控件绑定。 */
 final class Composer extends VBox {
+    private static final PseudoClass EXPANDED = PseudoClass.getPseudoClass("expanded");
     private final MainWindow w;
     private final ContentKey key;
     private final WorkbenchState.Draft draft;
@@ -80,7 +82,10 @@ final class Composer extends VBox {
         text.setFont(input.getFont());
         double em = input.getFont().getSize();
         text.setWrappingWidth(Math.max(3 * em, input.getWidth() - 2 * em));
-        input.setPrefHeight(Math.clamp(text.getLayoutBounds().getHeight() + 1.4 * em, 3 * em, 11 * em));
+        double limit = 11 * em;
+        double height = Math.clamp(text.getLayoutBounds().getHeight() + 1.5 * em, 3 * em, limit);
+        input.setPrefHeight(Math.ceil(height));
+        input.pseudoClassStateChanged(EXPANDED, height >= limit);
     }
 
     private void submit() {

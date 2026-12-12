@@ -54,6 +54,9 @@ public final class WorkbenchScenario {
             if (Boolean.getBoolean("sprig.test.drag")) checkDrag(data, parent);
             checkUsageBar();
             checkPreview(a, b, file);
+            if (Boolean.getBoolean("sprig.test.snapshot")) {
+                fx(() -> { SceneSnapshot.save(stage, "workbench-light"); return null; });
+            }
             checkSending(a, b);
             if (Boolean.getBoolean("sprig.test.drag")) assertEquals(3, ctx.chatService().fileSources(parent).size());
             checkInlineActions(data, a);
@@ -62,6 +65,9 @@ public final class WorkbenchScenario {
                     && web.getEngine().getDocument() != null).count() >= 3);
             checkWindowControls();
             checkThemeSwitch();
+            if (Boolean.getBoolean("sprig.test.snapshot")) {
+                fx(() -> { SceneSnapshot.save(stage, "workbench-dark"); return null; });
+            }
             fx(() -> { w.sidebar.toggle(); return null; });
             stop();
             start(data);

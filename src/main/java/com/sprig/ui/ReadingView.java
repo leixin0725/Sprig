@@ -56,7 +56,6 @@ public final class ReadingView extends BorderPane {
         this.relativePath = relativePath;
         this.themes = Objects.requireNonNull(themes);
         this.action = action;
-        ReadingFonts.load();
         WebView web = new WebView();
         web.zoomProperty().bind(themes.readingZoom);
         web.setContextMenuEnabled(false);

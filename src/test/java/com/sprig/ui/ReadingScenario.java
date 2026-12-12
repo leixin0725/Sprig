@@ -88,11 +88,25 @@ class ReadingScenario {
                 js("document.dispatchEvent(copyEvent)");
                 assertEquals("$e^{i\\pi}+1=0$", js("copied"));
                 assertEquals(true, js("getSelection().toString().length > 0"));
+                String samples = System.getProperty("sprig.test.samples");
+                if (samples != null) checkSamples(service, java.nio.file.Path.of(samples));
                 return null;
             });
         } finally {
             fx(() -> { if (stage != null) stage.close(); return null; });
             Platform.exit();
+        }
+    }
+
+    private void checkSamples(MarkdownRenderService service, java.nio.file.Path samples) throws Exception {
+        var api = (JSObject) js("window.sprig");
+        for (String site : java.util.List.of("AAEL", "Nessum")) {
+            String md = java.nio.file.Files.readString(samples.resolve(site).resolve("else/Markdown渲染样式总览.md"));
+            js("document.documentElement.dataset.theme='" + (site.equals("AAEL") ? "LIGHT" : "DARK") + "'");
+            api.call("update", service.renderToBodyHtml(md), false, false, "");
+            assertEquals(6, js("new Set([...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h=>h.tagName)).size"));
+            assertEquals(true, js("document.querySelectorAll('.katex').length >= 2"));
+            assertEquals(true, js("document.documentElement.scrollWidth <= innerWidth"));
         }
     }
 

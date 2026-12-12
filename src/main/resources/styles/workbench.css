@@ -2,10 +2,10 @@
 .root { -fx-font-size: 14.3px; }
 .text-input { -fx-highlight-fill: -sprig-accent; -fx-highlight-text-fill: -fx-background; }
 .workspace-selector { -fx-pref-width: 15.38em; -fx-min-width: 5em; }
-.dialog-pane .grid-pane { -fx-hgap: 12; -fx-vgap: 8; }
+.text { -fx-font-smoothing-type: gray; }
 .top-bar { -fx-padding: 0.28em 0.84em 0.28em 1.12em; }
 .activity-bar {
-    -fx-alignment: top-center; -fx-padding: 0.28em 0; -fx-pref-width: 3.36em;
+    -fx-alignment: top-center; -fx-padding: 0; -fx-pref-width: 3.36em;
     -fx-background-color: -sprig-surface; -fx-border-color: -sprig-line; -fx-border-width: 0 1 0 0;
 }
 .activity-bar .icon { -fx-pref-width: 2.52em; -fx-pref-height: 2.52em; }
@@ -37,9 +37,15 @@
     -fx-background-color: -sprig-selected; -fx-text-fill: -fx-text-background-color;
 }
 .tree-cell .tree-disclosure-node .arrow { -fx-background-color: -fx-text-background-color; }
-.titled-pane > .title { -fx-padding: 0.42em 0.84em; -fx-background-color: -sprig-surface; -fx-font-weight: bold; }
+.titled-pane > .title {
+    -fx-padding: 0.49em 0.84em;
+    -fx-background-color: -sprig-surface; -fx-font-family: "SprigSC600";
+}
 .titled-pane > .content { -fx-border-width: 0; -fx-background-color: -sprig-surface; }
-.panel-header, .chat-header { -fx-padding: 0.28em 0.84em; -fx-background-color: -fx-background; }
+.panel-header, .chat-header {
+    -fx-alignment: center-left; -fx-padding: 0 0.84em; -fx-pref-height: 2.52em; -fx-min-height: 2.52em;
+    -fx-background-color: -fx-background; -fx-border-color: -sprig-line; -fx-border-width: 0 0 1 0;
+}
 .chat-header .hyperlink { -fx-text-fill: -sprig-accent; -fx-padding: 0.14em; }
 .chat-header .button.icon, .panel-header .button.icon { -fx-padding: 0.21em; }
 .mode-badge { -fx-padding: 0.14em 0.84em; -fx-pref-height: 1.82em; -fx-font-size: 0.923em; -fx-background-radius: 0; }
@@ -72,14 +78,19 @@
 #drop-top { -fx-border-width: 4 0 0 0; }
 #drop-bottom { -fx-border-width: 0 0 4 0; }
 .composer {
-    -fx-padding: 0.56em 1.4em 1.12em 1.4em; -fx-border-insets: 4 12 8 12; -fx-background-insets: 4 12 8 12;
+    -fx-padding: 0.56em 1.12em 1.12em 1.12em; -fx-border-insets: 4 12 8 12; -fx-background-insets: 4 12 8 12;
     -fx-background-radius: 8; -fx-border-radius: 8; -fx-background-color: -fx-control-inner-background;
     -fx-border-color: -sprig-line;
 }
 .composer .text-area, .composer .text-area .content, .composer .text-area .viewport {
-    -fx-background-color: transparent; -fx-border-color: transparent; -fx-padding: 0.21em;
+    -fx-background-color: transparent; -fx-border-width: 0; -fx-padding: 0;
 }
 .composer .text-area { -fx-font-size: 1.077em; }
+.composer .text-area .scroll-pane { -fx-padding: 0; -fx-background-insets: 0; }
+.composer .text-area .content { -fx-padding: 0.28em 0.42em; }
+/* 输入区会随内容增高，到达高度上限前无需为滚动条预留空间。 */
+.composer .text-area .scroll-bar:vertical { -fx-pref-width: 0; -fx-opacity: 0; }
+.composer .text-area:expanded .scroll-bar:vertical { -fx-pref-width: 0.8em; -fx-opacity: 1; }
 .composer .chip { -fx-padding: 0 0.21em 0 0.42em; -fx-background-color: -sprig-selected; -fx-background-radius: 6; }
 .composer .chip .label { -fx-font-size: 0.923em; }
 .usage-bar { -fx-padding: 0 0.84em 0.28em 0.84em; -fx-spacing: 3; -fx-alignment: center-left; }
