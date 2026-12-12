@@ -45,7 +45,7 @@ final class WorkspaceKeys {
         Map<ContentKey, String> items = new LinkedHashMap<>();
         w.nodes.values().stream().filter(n -> !n.archived()).forEach(n ->
                 items.put(w.topic(n.id()), "话题    " + path(w, n.id())));
-        w.filesPanel.entries().forEach(e -> items.put(w.file(e.relativePath()), "文件    " + e.relativePath()));
+        w.catalog.entries().forEach(e -> items.put(w.file(e.relativePath()), "文件    " + e.relativePath()));
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.setTitle("快速打开");
         w.themeManager.styleDialog(dialog);

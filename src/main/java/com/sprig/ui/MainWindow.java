@@ -24,6 +24,7 @@ public final class MainWindow extends BorderPane {
     final MarkdownRenderService renderer = new MarkdownRenderService();
     final Workbench bench;
     final WorkspaceFilesPanel filesPanel;
+    final FileCatalog catalog = new FileCatalog(this);
     final Sidebar sidebar;
     final Map<String, TopicNode> nodes = new LinkedHashMap<>();
     private final SettingsService settingsService;
@@ -58,8 +59,7 @@ public final class MainWindow extends BorderPane {
         windowSize = new WindowSize(state.width(), state.height());
         tasks = new UiTasks(themes);
         bench = new Workbench(this::page, this::title, this::locate, this::changed);
-        filesPanel = new WorkspaceFilesPanel(files, themes, this::openFile, this::editFile,
-                path -> bench.close(file(path)), path -> bench.open(file(path), true, true));
+        filesPanel = new WorkspaceFilesPanel(this);
         filesPanel.setCanDelete(path -> bench.pages().stream()
                 .filter(p -> p instanceof DocumentView d && d.path().equals(path)).allMatch(Workbench.Page::canClose));
         sidebar = new Sidebar(tree, filesPanel, bench);
@@ -122,9 +122,32 @@ public final class MainWindow extends BorderPane {
 
     private SceneData load(Workspace ws) {
         var root = workspaces.getOrEnsureRootNode(ws);
-        var paths = files.listFiles(ws.id(), null, false).stream()
+        var entries = files.listFiles(ws.id(), null, false);
+        state.syncFiles(ws.id(), files.identities(ws.id(), entries), Map.of());
+        var paths = entries.stream()
                 .map(WorkspaceFileService.WorkspaceFileEntry::relativePath).collect(Collectors.toSet());
         return new SceneData(root, topics.listAllNodes(ws.id()), paths, state.load(ws.id()), state.drafts(ws.id()));
+    }
+
+    void moveFile(String from, String to) {
+        if (from.equals(to) || loading) return;
+        if (!running.isEmpty()) {
+            tasks.error(new SprigException("请等待当前请求结束后再移动文件"));
+            return;
+        }
+        if (!bench.canLeave()) return;
+        Workspace ws = current;
+        save();
+        loading = true;
+        setDisable(true);
+        tasks.run(() -> {
+            String id = ws.id();
+            files.moveFile(id, from, to, () -> {
+                var entries = files.listFiles(id, null, false);
+                state.syncFiles(id, files.identities(id, entries), Map.of(from, to));
+            });
+            return load(ws);
+        }, data -> display(ws, data), this::loadFailed);
     }
 
     private void switchTo(Workspace ws) {
@@ -151,6 +174,7 @@ public final class MainWindow extends BorderPane {
         selector.setValue(ws);
         drafts = new HashMap<>(data.drafts());
         filesPanel.showWorkspace(ws.id());
+        catalog.reset();
         setNodes(data.nodes());
         var saved = data.snapshot();
         sidebar.restore(saved == null || saved.shown(), saved == null ? 240 : saved.sidebarWidth());
@@ -173,7 +197,6 @@ public final class MainWindow extends BorderPane {
         all.forEach(n -> nodes.put(n.id(), n));
         drafts.keySet().retainAll(nodes.keySet());
         tree.setNodes(all, null);
-        filesPanel.setNodeTitles(all);
         bench.closeWhere(k -> !k.file() && !nodes.containsKey(k.id()));
         bench.closeWhere(k -> k.file() && k.id().startsWith("nodes/")
                 && !nodes.containsKey(k.id().split("/", 3)[1]));
@@ -186,6 +209,9 @@ public final class MainWindow extends BorderPane {
     }
 
     private void locate(ContentKey k) {
+        for (var page : bench.pages()) {
+            if (page instanceof ChatView chat) chat.hideInactiveSummary();
+        }
         tree.select(k != null && !k.file() ? k.id() : null);
         filesPanel.select(k != null && k.file() ? k.id() : null);
     }
@@ -201,7 +227,7 @@ public final class MainWindow extends BorderPane {
 
     private Workbench.Page page(ContentKey key) {
         if (key.file()) return new DocumentView(files, workspace(), key.id(), themeManager, renderer,
-                () -> bench.pin(key), filesPanel::refresh);
+                () -> bench.pin(key), catalog::refresh);
         return new ChatView(this, key, drafts.computeIfAbsent(key.id(), ignored -> new WorkbenchState.Draft()));
     }
 
@@ -228,13 +254,17 @@ public final class MainWindow extends BorderPane {
     }
 
     void refreshFiles() {
-        filesPanel.refresh();
+        catalog.refresh();
         for (var page : bench.pages()) if (page instanceof DocumentView doc) doc.refresh();
     }
 
-    private void openFile(String path, boolean permanent) { bench.open(file(path), permanent, false); }
+    void rememberFiles(String ws, List<WorkspaceFileService.WorkspaceFileEntry> entries) {
+        state.rememberFiles(ws, files.identities(ws, entries));
+    }
 
-    private void editFile(String path) {
+    void openFile(String path, boolean permanent) { bench.open(file(path), permanent, false); }
+
+    void editFile(String path) {
         openFile(path, true);
         if (bench.current() instanceof DocumentView doc) doc.edit();
     }

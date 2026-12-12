@@ -17,6 +17,12 @@ public final class SqliteWorkbenchRepository implements WorkbenchRepository {
         this.db = db;
         try (Connection connection = db.openConnection(); var stmt = connection.createStatement()) {
             stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS file_identities (
+                        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                        path TEXT NOT NULL, identity TEXT NOT NULL, PRIMARY KEY(workspace_id, path)
+                    )
+                    """);
+            stmt.execute("""
                     CREATE TABLE IF NOT EXISTS workbench_layout (
                         workspace_id TEXT PRIMARY KEY NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
                         value TEXT NOT NULL
@@ -124,6 +130,71 @@ public final class SqliteWorkbenchRepository implements WorkbenchRepository {
             }
         } catch (SQLException ex) {
             throw new SprigException("保存话题草稿失败", ex);
+        }
+    }
+
+    @Override
+    public Map<String, String> identities(String workspace) {
+        try (var c = db.openConnection(); var q = c.prepareStatement(
+                "SELECT path, identity FROM file_identities WHERE workspace_id=?")) {
+            q.setString(1, workspace);
+            Map<String, String> keys = new HashMap<>();
+            try (var rows = q.executeQuery()) {
+                while (rows.next()) keys.put(rows.getString(1), rows.getString(2));
+            }
+            return keys;
+        } catch (SQLException ex) {
+            throw new SprigException("读取文件标识失败", ex);
+        }
+    }
+
+    @Override
+    public void syncFiles(String ws, Map<String, String> keys, Map<String, String> moves,
+                          String layout, Map<String, String> drafts) {
+        try (var c = db.openConnection()) {
+            c.setAutoCommit(false);
+            try {
+                update(c, "DELETE FROM file_identities WHERE workspace_id=?", ws);
+                try (var insert = c.prepareStatement("INSERT INTO file_identities VALUES(?,?,?)")) {
+                    for (var entry : keys.entrySet()) {
+                        insert.setString(1, ws);
+                        insert.setString(2, entry.getKey());
+                        insert.setString(3, entry.getValue());
+                        insert.addBatch();
+                    }
+                    insert.executeBatch();
+                }
+                for (var move : moves.entrySet()) relink(c, ws, move.getKey(), move.getValue());
+                if (layout != null) update(c, "UPDATE workbench_layout SET value=? WHERE workspace_id=?", layout, ws);
+                for (var draft : drafts.entrySet()) {
+                    update(c, "UPDATE workbench_drafts SET value=? WHERE node_id=?", draft.getValue(), draft.getKey());
+                }
+                c.commit();
+            } catch (SQLException ex) {
+                c.rollback();
+                throw ex;
+            }
+        } catch (SQLException ex) {
+            throw new SprigException("文件引用更新失败", ex);
+        }
+    }
+
+    private void relink(Connection c, String ws, String from, String to) throws SQLException {
+        update(c, """
+                UPDATE node_references SET target_ref=?, display_label=?
+                WHERE target_type='FILE' AND target_ref=? AND node_id IN
+                (SELECT id FROM nodes WHERE workspace_id=?)
+                """, to, to, from, ws);
+        update(c, """
+                UPDATE OR REPLACE message_files SET path=? WHERE path=? AND message_id IN
+                (SELECT m.id FROM chat_messages m JOIN nodes n ON n.id=m.node_id WHERE n.workspace_id=?)
+                """, to, from, ws);
+    }
+
+    private void update(Connection c, String sql, String... values) throws SQLException {
+        try (var stmt = c.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) stmt.setString(i + 1, values[i]);
+            stmt.executeUpdate();
         }
     }
 }

@@ -73,7 +73,7 @@ Sprig/
 ### `application` 与 `domain`
 - **工作区与话题树**（[WorkspaceService.java](src/main/java/com/sprig/application/WorkspaceService.java)、[TopicTreeService.java](src/main/java/com/sprig/application/TopicTreeService.java)）：工作区选择器旁可新建、编辑名称或删除当前工作区。重命名保留目录和话题，文件仍在文件面板编辑。删除前须结束进行中的对话并确认，随后级联删除话题、对话和工作区目录。删除最后一个工作区时自动创建默认工作区。话题树支持手动建子节点、从历史用户消息改写建枝（仅复制分叉点前历史，保留原对话与父认知）、子树归档/恢复（退出 `listActiveNodes` 与常规检索）及级联删除。
 - **对话与请求状态机**（[ChatService.java](src/main/java/com/sprig/application/ChatService.java)）：发送前先落库用户输入与 `PENDING` 占位，按 `(workspaceId, nodeId, requestId)` 绑定后台流式回调，同节点防重入、多节点可并行；支持取消与不重复用户消息的手动重试。
-- **共享文件与中文检索**（[WorkspaceFileService.java](src/main/java/com/sprig/application/WorkspaceFileService.java)、[WorkspaceSearchService.java](src/main/java/com/sprig/application/WorkspaceSearchService.java)）：统一处理 `files/` 与 `nodes/<nodeId>/` 下 UTF-8 `.txt`/`.md` 文件，实施真实路径越界校验、单文件写锁、乐观时间戳冲突检测与 `cognition.md` 删除保护；检索通过 SQLite `instr` 与按需文本扫描匹配中文短词并排除归档节点。
+- **共享文件与中文检索**（[WorkspaceFileService.java](src/main/java/com/sprig/application/WorkspaceFileService.java)、[WorkspaceSearchService.java](src/main/java/com/sprig/application/WorkspaceSearchService.java)）：统一处理 `files/` 与 `nodes/<nodeId>/` 下 UTF-8 文本文件（扩展名以 `SUPPORTED_EXTENSIONS` 为准），实施真实路径越界校验、单文件写锁、乐观时间戳冲突检测与 `cognition.md` 删除保护；检索通过 SQLite `instr` 与按需文本扫描匹配中文短词并排除归档节点。
 - **引用与上下文构建**（[ReferenceService.java](src/main/java/com/sprig/application/ReferenceService.java)、[ContextAssemblyService.java](src/main/java/com/sprig/application/ContextAssemblyService.java)）：支持话题、文件和单条消息的固定或单次临时引用，按预算（`12000` 字符）与短文件阈值（`2500` 字符）混合加载，执行来源去重并生成 [RequestInspection](src/main/java/com/sprig/domain/RequestInspection.java)。
 
 ### `model` 与 `tools`
@@ -92,6 +92,13 @@ Sprig/
 - [ChatView](src/main/java/com/sprig/ui/ChatView.java) 订阅所在话题的请求状态。关闭视图不取消请求。工具记录按消息正文偏移插入，连续调用聚合展示。分支提议可接受或拒绝，处理结果持久化。批量采纳只创建节点。
 - [DocumentView](src/main/java/com/sprig/ui/DocumentView.java) 支持 Markdown 阅读和纯文本编辑。修改进入正式标签，保存冲突保留编辑稿。关闭、切换工作区和退出时检查未保存内容。
 - [WorkbenchState](src/main/java/com/sprig/ui/WorkbenchState.java) 保存窗口尺寸、上次工作区、侧栏、分屏比例、预览与正式标签、焦点、草稿和临时引用。工作区使用独立的 SQLite 布局与草稿记录。无效对象跳过，损坏布局回退，恢复不会重新请求模型。
+
+### 工作区文件与节点摘要
+
+- 左栏平铺 `files/` 中的共享文件，包含用户上传和 Agent 写入的内容。标题旁的 `＋` 支持上传和粘贴建档。右键可编辑、重命名、移动或删除普通文件。
+- 每个对话右上角的「节点摘要」按节点认知、输出内容、来源分组。来源按最近发送顺序去重，未发送草稿不计入。引用文件不可用时保留路径提示。`@` 与快速打开仍可选择其他未归档节点的文件。
+- 拖入左栏会上传，拖入输入框会上传并添加一次性引用。回形针与拖放均支持多文件，同名上传自动追加序号。从左栏或摘要拖入输入框只添加引用。
+- 普通文件可在全局目录和未归档话题间移动。移动前先处理未保存文档，同名目标不会被覆盖。应用内重命名或移动会同步引用和标签。外部改名后重新打开工作区时，Sprig 尝试按文件系统标识恢复路径，详见 [D02](DECISIONS.md#d02--双轨持久化sqlite-管理状态--真实文件系统存放资源)。
 
 ### 阅读与导航
 
@@ -124,6 +131,8 @@ Sprig/
 - **整窗离线回归**（需图形桌面，使用独立临时目录，两次启动验证现场恢复）：
   ```powershell
   .\mvnw.cmd "-Dtest=WorkbenchScenario" test
+  # 以下场景会控制鼠标，运行期间请保持测试窗口位于前台。
+  .\mvnw.cmd "-Dtest=WorkbenchScenario" "-Dsprig.test.drag=true" test
   ```
 - **混合 DPI 双屏复测**。在缩放比例不同的 Windows 显示器上打开含消息的对话，按住标题栏快速往返跨屏，分别在两屏松手。拖动中观察文字和控件是否同步缩放，松手后确认消息右侧、输入框和状态栏完整可见。再用最大化窗口通过 `Win+Shift+方向键` 往返验证。
 - **启动正式桌面应用**（数据默认持久化于 `%USERPROFILE%\.sprig`）：

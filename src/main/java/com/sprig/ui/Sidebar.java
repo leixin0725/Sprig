@@ -13,9 +13,11 @@ final class Sidebar extends BorderPane {
     private double width = 240;
     private double ratio = .52;
 
-    Sidebar(Node topics, Node files, Node center) {
+    Sidebar(Node topics, WorkspaceFilesPanel files, Node center) {
         TitledPane tree = section("话题", topics);
         TitledPane documents = section("工作区文件", files);
+        documents.setGraphic(files.addButton());
+        documents.setContentDisplay(ContentDisplay.RIGHT);
         panels.setOrientation(Orientation.VERTICAL);
         panels.getItems().addAll(tree, documents);
         panels.setDividerPosition(0, ratio);

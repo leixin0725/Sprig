@@ -101,6 +101,13 @@ public final class DatabaseManager {
                     );
                     """);
             stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS message_files (
+                        message_id TEXT NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+                        path TEXT NOT NULL,
+                        PRIMARY KEY(message_id, path)
+                    )
+                    """);
+            stmt.execute("""
                     CREATE TABLE IF NOT EXISTS node_references (
                         id TEXT PRIMARY KEY NOT NULL,
                         node_id TEXT NOT NULL,

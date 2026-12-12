@@ -81,7 +81,7 @@ public final class AgentToolRegistry implements ToolExecutorPort {
         String dir = optionalText(args, "dir");
         var entries = fileService.listFiles(workspaceId, dir, false);
         if (entries.isEmpty()) {
-            return "当前范围下暂无 .txt 或 .md 文件。";
+            return "当前范围下暂无 受支持的文本文件。";
         }
         StringBuilder sb = new StringBuilder();
         for (var e : entries) {
@@ -195,14 +195,14 @@ public final class AgentToolRegistry implements ToolExecutorPort {
         return List.of(
                 ToolSpecification.builder()
                         .name("list_workspace_files")
-                        .description("列举当前有效工作区内的 .txt 与 .md 文件（含节点 cognition.md 与公共 files/）")
+                        .description("列举当前有效工作区内的 受支持的文本文件（含节点 cognition.md 与公共 files/）")
                         .parameters(JsonObjectSchema.builder()
                                 .addStringProperty("dir", "可选相对子目录，如 files 或 nodes/<nodeId>")
                                 .build())
                         .build(),
                 ToolSpecification.builder()
                         .name("read_workspace_file")
-                        .description("读取工作区内指定 .txt 或 .md 文件的 UTF-8 正文")
+                        .description("读取工作区内指定 受支持的文本文件的 UTF-8 正文")
                         .parameters(JsonObjectSchema.builder()
                                 .addStringProperty("path", "相对工作区根目录的路径，如 files/spec.md 或 nodes/<id>/cognition.md")
                                 .required("path")
@@ -210,7 +210,7 @@ public final class AgentToolRegistry implements ToolExecutorPort {
                         .build(),
                 ToolSpecification.builder()
                         .name("write_workspace_file")
-                        .description("在工作区 files/ 或 nodes/<id>/ 下创建或覆写 .txt/.md 文件（可用于更新 cognition.md）")
+                        .description("在工作区 files/ 或 nodes/<id>/ 下创建或覆写 受支持的文本文件（可用于更新 cognition.md）")
                         .parameters(JsonObjectSchema.builder()
                                 .addStringProperty("path", "目标相对路径")
                                 .addStringProperty("content", "完整 UTF-8 文本内容")
@@ -219,7 +219,7 @@ public final class AgentToolRegistry implements ToolExecutorPort {
                         .build(),
                 ToolSpecification.builder()
                         .name("delete_workspace_file")
-                        .description("删除工作区内普通 .txt/.md 文件（禁止删除 cognition.md）")
+                        .description("删除工作区内普通 受支持的文本文件（禁止删除 cognition.md）")
                         .parameters(JsonObjectSchema.builder()
                                 .addStringProperty("path", "待删除文件相对路径")
                                 .required("path")

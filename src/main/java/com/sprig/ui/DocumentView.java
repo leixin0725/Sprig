@@ -56,7 +56,7 @@ final class DocumentView extends BorderPane implements Workbench.Page {
         this.themes = themes;
         this.pin = pin;
         this.refreshFiles = refresh;
-        reading = path.toLowerCase(Locale.ROOT).endsWith(".md")
+        reading = path.toLowerCase(Locale.ROOT).matches(".*\\.(md|markdown)")
                 ? new ReadingView(renderer, files, ws, path, themes, null) : null;
         initLayout();
         refresh();

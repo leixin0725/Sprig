@@ -31,7 +31,10 @@ import java.util.stream.Stream;
  */
 public final class WorkspaceFileService {
 
-    private static final Set<String> SUPPORTED_EXTENSIONS = Set.of(".txt", ".md");
+    public static final List<String> SUPPORTED_EXTENSIONS = List.of(
+            ".txt", ".md", ".markdown", ".json", ".csv", ".xml", ".yaml", ".yml", ".toml", ".properties",
+            ".ini", ".java", ".py", ".js", ".ts", ".c", ".cpp", ".h", ".cs", ".go", ".rs", ".html",
+            ".css", ".jsx", ".tsx", ".vue", ".sql", ".sh", ".ps1", ".bat", ".log");
 
     // 内嵌位图会同时占用 Java 与 WebKit 内存，限制压缩体积和解码后的像素数量。
     private static final int MAX_IMAGE_BYTES = 12 * 1024 * 1024;
@@ -81,6 +84,7 @@ public final class WorkspaceFileService {
                     .sorted(Comparator.comparing(Path::toString))
                     .forEach(file -> {
                         String rel = wsRoot.relativize(file).toString().replace('\\', '/');
+                        if (!rel.startsWith("files/") && !rel.startsWith("nodes/")) return;
                         if (!includeArchived && rel.startsWith("nodes/")) {
                             String[] parts = rel.split("/", 3);
                             if (parts.length >= 2) {
@@ -197,6 +201,11 @@ public final class WorkspaceFileService {
             String relativePath,
             String content,
             Instant expectedLastModified) {
+        return write(workspaceId, relativePath, content, expectedLastModified, false);
+    }
+
+    private WorkspaceFileEntry write(String workspaceId, String relativePath, String content,
+                                     Instant expectedLastModified, boolean createOnly) {
         Objects.requireNonNull(content, "content must not be null");
         Path wsRoot = requireWorkspaceRoot(workspaceId);
         Path target = resolveAllowedTextPath(wsRoot, relativePath);
@@ -214,7 +223,11 @@ public final class WorkspaceFileService {
             if (parent != null) {
                 Files.createDirectories(parent);
             }
-            Files.writeString(target, content, StandardCharsets.UTF_8);
+            if (createOnly) {
+                Files.writeString(target, content, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW);
+            } else {
+                Files.writeString(target, content, StandardCharsets.UTF_8);
+            }
             return new WorkspaceFileEntry(
                     wsRoot.relativize(target).toString().replace('\\', '/'),
                     target.getFileName().toString(),
@@ -248,6 +261,68 @@ public final class WorkspaceFileService {
         }
     }
 
+    public java.util.Map<String, String> identities(String workspace, List<WorkspaceFileEntry> entries) {
+        Path root = requireWorkspaceRoot(workspace);
+        var keys = new java.util.HashMap<String, String>();
+        for (var file : entries) {
+            if (file.cognitionFile()) continue;
+            try {
+                var attrs = Files.readAttributes(root.resolve(file.relativePath()),
+                        java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (attrs.isRegularFile()) {
+                    String key = com.sprig.persistence.FileIdentity.read(root.resolve(file.relativePath()), attrs);
+                    if (key != null) keys.put(file.relativePath(), key);
+                }
+            } catch (IOException ignored) {
+                // 列表生成后文件可能已移走，不能据此猜测目标。
+            }
+        }
+        return keys;
+    }
+
+    public void moveFile(String workspace, String from, String to, Runnable relink) {
+        Path root = requireWorkspaceRoot(workspace);
+        Path source = movable(root, from);
+        Path target = movable(root, to);
+        if (source.equals(target)) throw new SprigException("请选择不同的名称或位置");
+        ReentrantLock first = fileLocks.computeIfAbsent(source.compareTo(target) < 0 ? source : target, k -> new ReentrantLock());
+        ReentrantLock second = fileLocks.computeIfAbsent(source.compareTo(target) < 0 ? target : source, k -> new ReentrantLock());
+        first.lock();
+        second.lock();
+        try {
+            if (!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) throw new SprigException("源文件已不可用");
+            Files.createDirectories(target.getParent());
+            Files.move(source, target);
+            try {
+                relink.run();
+            } catch (RuntimeException failure) {
+                try {
+                    Files.move(target, source);
+                } catch (IOException rollback) {
+                    failure.addSuppressed(rollback);
+                    throw new SprigException("恢复失败，文件现位于 " + to, failure);
+                }
+                throw failure;
+            }
+        } catch (java.nio.file.FileAlreadyExistsException ex) {
+            throw new SprigException("目标已存在，请更换名称", ex);
+        } catch (IOException ex) {
+            throw new SprigException("移动失败：" + ex.getMessage(), ex);
+        } finally {
+            second.unlock();
+            first.unlock();
+        }
+    }
+
+    private static Path movable(Path root, String path) {
+        Path resolved = resolveAllowedTextPath(root, path);
+        if (!root.relativize(resolved).toString().replace('\\', '/').equals(path)
+                || NioWorkspaceStorage.COGNITION_FILE_NAME.equalsIgnoreCase(resolved.getFileName().toString())) {
+            throw new SprigException("不能移动认知文件或使用非规范路径");
+        }
+        return resolved;
+    }
+
     public WorkspaceFileEntry importFile(String workspaceId, String targetRelativeDir, Path externalSource) {
         Objects.requireNonNull(externalSource, "externalSource must not be null");
         if (!Files.isRegularFile(externalSource)) {
@@ -255,13 +330,24 @@ public final class WorkspaceFileService {
         }
         String fileName = externalSource.getFileName().toString();
         if (!isSupportedTextFile(fileName)) {
-            throw new SprigException("首版仅支持导入 UTF-8 的 .txt 或 .md 文件");
+            throw new SprigException("不支持该文本格式");
         }
         String dir = (targetRelativeDir == null || targetRelativeDir.isBlank()) ? "files" : targetRelativeDir.trim();
         String relTarget = dir.endsWith("/") ? dir + fileName : dir + "/" + fileName;
         try {
             String content = Files.readString(externalSource, StandardCharsets.UTF_8);
-            return writeTextFile(workspaceId, relTarget, content, null);
+            if (content.indexOf(0) >= 0) throw new SprigException("不能导入二进制文件");
+            int dot = relTarget.lastIndexOf('.');
+            for (int n = 1; ; n++) {
+                String path = n == 1 ? relTarget : relTarget.substring(0, dot) + " (" + n + ")" + relTarget.substring(dot);
+                try {
+                    return write(workspaceId, path, content, null, true);
+                } catch (SprigException ex) {
+                    if (!(ex.getCause() instanceof java.nio.file.FileAlreadyExistsException)) throw ex;
+                }
+            }
+        } catch (java.nio.charset.MalformedInputException ex) {
+            throw new SprigException("请使用 UTF-8 编码", ex);
         } catch (IOException ex) {
             throw new SprigException("导入文件失败: " + ex.getMessage(), ex);
         }
@@ -285,7 +371,7 @@ public final class WorkspaceFileService {
         }
         String fileName = resolved.getFileName().toString();
         if (!isSupportedTextFile(fileName)) {
-            throw new SprigException("首版仅支持 .txt 与 .md 文本文件: " + fileName);
+            throw new SprigException("不支持该文本格式: " + fileName);
         }
         return resolved;
     }
