@@ -30,6 +30,27 @@ class WorkspaceFileAndSearchTest {
     Path tempDir;
 
     @Test
+    void importsUtf8WithoutOverwriting() throws Exception {
+        var db = new DatabaseManager(tempDir.resolve("imports.db"));
+        db.initializeSchema();
+        var wsRepo = new SqliteWorkspaceRepository(db);
+        var nodes = new SqliteNodeRepository(db);
+        var storage = new NioWorkspaceStorage(tempDir);
+        var ws = new WorkspaceService(wsRepo, nodes, storage).createWorkspace("上传");
+        var files = new WorkspaceFileService(wsRepo, nodes, storage);
+        Path source = Files.writeString(tempDir.resolve("A.JAVA"), "中文");
+        files.importFile(ws.id(), "files", source);
+        Files.writeString(source, "第二份");
+        assertEquals("A (2).JAVA", files.importFile(ws.id(), "files", source).name());
+        assertEquals("中文", files.readTextFile(ws.id(), "files/A.JAVA"));
+        Files.write(source, new byte[]{(byte) 0xff});
+        assertThrows(SprigException.class, () -> files.importFile(ws.id(), "files", source));
+        assertThrows(SprigException.class, () -> files.importFile(ws.id(), "files", tempDir));
+        assertTrue(WorkspaceFileService.isSupportedTextFile("a.JSON"));
+        assertTrue(WorkspaceFileService.isSupportedTextFile("a.csv"));
+    }
+
+    @Test
     void enforcesFileBoundariesAndProtectsCognitionFromDeletion() {
         DatabaseManager db = new DatabaseManager(tempDir.resolve("files.db"));
         db.initializeSchema();

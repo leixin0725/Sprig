@@ -73,7 +73,7 @@ Sprig/
 ### `application` 与 `domain`
 - **工作区与话题树**（[WorkspaceService.java](src/main/java/com/sprig/application/WorkspaceService.java)、[TopicTreeService.java](src/main/java/com/sprig/application/TopicTreeService.java)）：工作区选择器旁可新建、编辑名称或删除当前工作区。重命名保留目录和话题，文件仍在文件面板编辑。删除前须结束进行中的对话并确认，随后级联删除话题、对话和工作区目录。删除最后一个工作区时自动创建默认工作区。话题树支持手动建子节点、从历史用户消息改写建枝（仅复制分叉点前历史，保留原对话与父认知）、子树归档/恢复（退出 `listActiveNodes` 与常规检索）及级联删除。
 - **对话与请求状态机**（[ChatService.java](src/main/java/com/sprig/application/ChatService.java)）：发送前先落库用户输入与 `PENDING` 占位，按 `(workspaceId, nodeId, requestId)` 绑定后台流式回调，同节点防重入、多节点可并行；支持取消与不重复用户消息的手动重试。
-- **共享文件与中文检索**（[WorkspaceFileService.java](src/main/java/com/sprig/application/WorkspaceFileService.java)、[WorkspaceSearchService.java](src/main/java/com/sprig/application/WorkspaceSearchService.java)）：统一处理 `files/` 与 `nodes/<nodeId>/` 下 UTF-8 `.txt`/`.md` 文件，实施真实路径越界校验、单文件写锁、乐观时间戳冲突检测与 `cognition.md` 删除保护；检索通过 SQLite `instr` 与按需文本扫描匹配中文短词并排除归档节点。
+- **共享文件与中文检索**（[WorkspaceFileService.java](src/main/java/com/sprig/application/WorkspaceFileService.java)、[WorkspaceSearchService.java](src/main/java/com/sprig/application/WorkspaceSearchService.java)）：统一处理 `files/` 与 `nodes/<nodeId>/` 下 UTF-8 文本文件（扩展名以 `SUPPORTED_EXTENSIONS` 为准），实施真实路径越界校验、单文件写锁、乐观时间戳冲突检测与 `cognition.md` 删除保护；检索通过 SQLite `instr` 与按需文本扫描匹配中文短词并排除归档节点。
 - **引用与上下文构建**（[ReferenceService.java](src/main/java/com/sprig/application/ReferenceService.java)、[ContextAssemblyService.java](src/main/java/com/sprig/application/ContextAssemblyService.java)）：支持话题、文件和单条消息的固定或单次临时引用，按预算（`12000` 字符）与短文件阈值（`2500` 字符）混合加载，执行来源去重并生成 [RequestInspection](src/main/java/com/sprig/domain/RequestInspection.java)。
 
 ### `model` 与 `tools`
