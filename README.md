@@ -113,7 +113,7 @@ Sprig/
 | 向右分屏、定位标签组 | `Ctrl+\`、`Ctrl+1` 至 `Ctrl+9` |
 | Composer 发送、当前内容查找 | `Ctrl+Enter`、`Ctrl+F` |
 
-聊天与文档共用 浅色、深色和六级彩虹标题。CommonMark 扩展支持 GFM 表格、删除线和任务列表，另支持行内高亮、代码块复制和语法高亮。文档图片相对当前文件解析，聊天图片相对工作区根目录解析，访问限制见 [D05](DECISIONS.md#d05--受限局部-webview-排版与原生交互)。数学公式、脚注、Obsidian 注释、Callout 专用样式与双列布局暂未实现。
+聊天与文档共用浅色、深色和六级彩虹标题。阅读区使用随包提供的 Inter 和 Noto Sans SC 静态字体，一级至三级标题字重 600，四级至六级字重 500。字体授权见 [Inter](src/main/resources/reading/fonts/LICENSE-inter) 和 [Noto Sans SC](src/main/resources/reading/fonts/LICENSE-sc)。CommonMark 扩展支持 GFM 表格、删除线和任务列表，另支持行内高亮、代码块复制和语法高亮。文档图片相对当前文件解析，聊天图片相对工作区根目录解析，访问限制见 [D05](DECISIONS.md#d05--受限局部-webview-排版与原生交互)。数学公式、脚注、Obsidian 注释、Callout 专用样式与双列布局暂未实现。
 
 ## 典型简例：跨节点取材与改写建枝
 

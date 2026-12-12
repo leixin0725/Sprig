@@ -43,7 +43,7 @@ public final class MarkdownRenderService {
 
     private static final List<Extension> EXTENSIONS = List.of(
             TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create());
-    private static final String BASE_CSS = resource("/styles/markdown.css");
+    private static final String BASE_CSS = ReadingFonts.css() + resource("/styles/markdown.css");
     private static final String LIGHT_CSS = resource(Theme.LIGHT.resourcePath());
     private static final String DARK_CSS = resource(Theme.DARK.resourcePath());
     private final Parser parser = Parser.builder().extensions(EXTENSIONS).build();
