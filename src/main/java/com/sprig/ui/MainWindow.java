@@ -40,6 +40,7 @@ public final class MainWindow extends BorderPane {
     private Workspace current;
     private boolean loading;
     private boolean savingSettings;
+    private final WindowSize windowSize;
     private final ScaledWorkbench scaledView = new ScaledWorkbench(this);
 
     MainWindow(WorkspaceService workspaces, TopicTreeService topics, WorkspaceFileService files,
@@ -54,6 +55,7 @@ public final class MainWindow extends BorderPane {
         this.themeManager = themes;
         this.modeLabel = modeLabel;
         this.state = state;
+        windowSize = new WindowSize(state.width(), state.height());
         tasks = new UiTasks(themes);
         bench = new Workbench(this::page, this::title, this::locate, this::changed);
         filesPanel = new WorkspaceFilesPanel(files, themes, this::openFile, this::editFile,
@@ -400,8 +402,8 @@ public final class MainWindow extends BorderPane {
             tasks.run(() -> { persist.run(); return true; }, ignored -> {});
             return;
         }
-        double width = getScene().getWindow().getWidth();
-        double height = getScene().getWindow().getHeight();
+        double width = windowSize.width();
+        double height = windowSize.height();
         tasks.run(() -> { persist.run(); state.window(width, height, ws); return true; }, ignored -> {});
     }
 
@@ -417,7 +419,7 @@ public final class MainWindow extends BorderPane {
     Region scaledView() { return scaledView; }
 
     void installWindowBar(javafx.stage.Stage stage, javafx.scene.Scene scene) {
-        new WindowBar(stage, scene, (HBox) getTop(), titleDragArea, themeManager);
+        new WindowBar(stage, scene, (HBox) getTop(), titleDragArea, themeManager, windowSize);
     }
 
     private void openSettingsDialog() {

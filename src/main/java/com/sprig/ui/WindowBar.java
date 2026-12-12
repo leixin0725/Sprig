@@ -8,6 +8,7 @@ import javafx.scene.control.Button;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 
@@ -18,11 +19,14 @@ final class WindowBar {
     private final Scene scene;
     private final Button maximize;
     private final Region dragArea;
+    private final WindowSize windowSize;
+    private Screen dragScreen;
     private Pointer drag;
     private Pointer resize;
     private boolean fallbackInstalled;
 
-    WindowBar(Stage stage, Scene scene, HBox toolbar, Region dragArea, ThemeManager themes) {
+    WindowBar(Stage stage, Scene scene, HBox toolbar, Region dragArea, ThemeManager themes, WindowSize windowSize) {
+        this.windowSize = windowSize;
         this.stage = stage;
         this.scene = scene;
         this.dragArea = dragArea;
@@ -41,7 +45,7 @@ final class WindowBar {
         stage.maximizedProperty().addListener((obs, old, current) -> updateMaximizeButton(current));
 
         if (!Win32WindowBridge.install(stage, toolbar, maximize, this::toggleMaximized,
-                themes::currentTheme, this::installFallback)) {
+                themes::currentTheme, this::installFallback, windowSize)) {
             installFallback();
         }
     }
@@ -49,11 +53,9 @@ final class WindowBar {
     private void installFallback() {
         if (fallbackInstalled) return;
         fallbackInstalled = true;
-        dragArea.setOnMousePressed(event -> {
-            if (event.isPrimaryButtonDown()) drag = pointer(event, 0, 0);
-        });
+        dragArea.setOnMousePressed(this::startMove);
         dragArea.setOnMouseDragged(this::move);
-        dragArea.setOnMouseReleased(event -> drag = null);
+        dragArea.setOnMouseReleased(this::finishMove);
         dragArea.setOnMouseClicked(event -> {
             if (event.getButton() == javafx.scene.input.MouseButton.PRIMARY && event.getClickCount() == 2) {
                 toggleMaximized();
@@ -65,6 +67,7 @@ final class WindowBar {
         scene.addEventFilter(MouseEvent.MOUSE_DRAGGED, this::resize);
         scene.addEventFilter(MouseEvent.MOUSE_RELEASED, event -> {
             if (resize != null) {
+                windowSize.remember(stage.getWidth(), stage.getHeight());
                 resize = null;
                 updateCursor(event);
                 event.consume();
@@ -96,6 +99,29 @@ final class WindowBar {
     private Pointer pointer(MouseEvent event, int horizontal, int vertical) {
         return new Pointer(event.getScreenX(), event.getScreenY(), stage.getX(), stage.getY(),
                 stage.getWidth(), stage.getHeight(), horizontal, vertical);
+    }
+
+    private void startMove(MouseEvent event) {
+        if (!event.isPrimaryButtonDown() || stage.isMaximized()) return;
+        drag = pointer(event, 0, 0);
+        dragScreen = screenAt(event);
+    }
+
+    private Screen screenAt(MouseEvent event) {
+        return Screen.getScreensForRectangle(event.getScreenX(), event.getScreenY(), 1, 1)
+                .stream().findFirst().orElse(null);
+    }
+
+    private void finishMove(MouseEvent event) {
+        if (drag == null) return;
+        drag = null;
+        Screen target = screenAt(event);
+        if (stage.isMaximized() || target == null || target.equals(dragScreen)) return;
+        var bounds = windowSize.fit(target.getVisualBounds(), stage.getX(), stage.getY(), 1);
+        stage.setWidth(bounds.getWidth());
+        stage.setHeight(bounds.getHeight());
+        stage.setX(bounds.getMinX());
+        stage.setY(bounds.getMinY());
     }
 
     private void move(MouseEvent event) {

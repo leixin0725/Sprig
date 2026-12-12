@@ -13,7 +13,6 @@ import com.sun.jna.platform.win32.WinDef.POINT;
 import com.sun.jna.platform.win32.WinDef.RECT;
 import com.sun.jna.platform.win32.WinDef.WPARAM;
 import com.sun.jna.platform.win32.WinUser;
-import com.sun.jna.platform.win32.WinUser.HMONITOR;
 import com.sun.jna.platform.win32.WinUser.MONITORINFO;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
@@ -61,6 +60,11 @@ final class Win32WindowBridge {
     static final int HTBOTTOMLEFT = 16;
     static final int HTBOTTOMRIGHT = 17;
 
+    private static final int WM_WINDOWPOSCHANGING = 0x0046;
+    private static final int WM_ENTERSIZEMOVE = 0x0231;
+    private static final int WM_EXITSIZEMOVE = 0x0232;
+    static final int WM_SIZING = 0x0214;
+    private static final int WM_MOVING = 0x0216;
     private static final int WM_GETMINMAXINFO = 0x0024;
     private static final int WM_NCDESTROY = 0x0082;
     private static final int WM_NCCALCSIZE = 0x0083;
@@ -95,17 +99,17 @@ final class Win32WindowBridge {
 
     /** 为无边框主窗口安装原生边框样式、DWM 圆角与消息钩子；窗口未显示时自动延迟至显示后挂载。 */
     static boolean install(Stage stage, Region topBar, Button maximizeButton, Runnable onToggleMaximize,
-                           Supplier<AppTheme> themeSupplier, Runnable onFallback) {
+                           Supplier<AppTheme> themeSupplier, Runnable onFallback, WindowSize size) {
         if (!isWindows() || stage == null || topBar == null || maximizeButton == null) {
             return false;
         }
         Runnable attachAction = () -> {
-            if (!attach(stage, topBar, maximizeButton, onToggleMaximize, themeSupplier) && onFallback != null) {
+            if (!attach(stage, topBar, maximizeButton, onToggleMaximize, themeSupplier, size) && onFallback != null) {
                 onFallback.run();
             }
         };
         if (stage.isShowing()) {
-            return attach(stage, topBar, maximizeButton, onToggleMaximize, themeSupplier);
+            return attach(stage, topBar, maximizeButton, onToggleMaximize, themeSupplier, size);
         }
         stage.addEventHandler(WindowEvent.WINDOW_SHOWN, event -> attachAction.run());
         return true;
@@ -126,7 +130,7 @@ final class Win32WindowBridge {
     }
 
     private static boolean attach(Stage stage, Region topBar, Button maximizeButton, Runnable onToggleMaximize,
-                                  Supplier<AppTheme> themeSupplier) {
+                                  Supplier<AppTheme> themeSupplier, WindowSize size) {
         try {
             HWND hwnd = resolveHwnd(stage);
             if (hwnd == null) return false;
@@ -134,7 +138,7 @@ final class Win32WindowBridge {
             AppTheme theme = themeSupplier == null ? AppTheme.LIGHT : themeSupplier.get();
             applyDwmCornerAndTheme(hwnd, theme);
             extendShadowFrame(hwnd);
-            new SubclassSession(stage, hwnd, topBar, maximizeButton, onToggleMaximize).install();
+            new SubclassSession(stage, hwnd, topBar, maximizeButton, onToggleMaximize, size).install();
             return true;
         } catch (Throwable error) {
             LOG.warn("挂载 Win32 原生窗口桥接失败，回退 JavaFX 窗口行为", error);
@@ -272,6 +276,7 @@ final class Win32WindowBridge {
 
     /** 持有强引用回调以防 GC 回收，并负责在窗口销毁时恢复原 WndProc。 */
     private static final class SubclassSession implements WinUser.WindowProc {
+        private final Win32WindowPlacement placement;
         private final Stage stage;
         private final HWND hwnd;
         private final Region topBar;
@@ -281,7 +286,8 @@ final class Win32WindowBridge {
         private boolean maxHovered;
         private boolean maxPressed;
 
-        SubclassSession(Stage stage, HWND hwnd, Region topBar, Button maximizeButton, Runnable onToggleMaximize) {
+        SubclassSession(Stage stage, HWND hwnd, Region topBar, Button maximizeButton, Runnable onToggleMaximize, WindowSize size) {
+            placement = new Win32WindowPlacement(hwnd, size);
             this.stage = stage;
             this.hwnd = hwnd;
             this.topBar = topBar;
@@ -296,6 +302,13 @@ final class Win32WindowBridge {
 
         @Override
         public LRESULT callback(HWND hWnd, int uMsg, WPARAM wParam, LPARAM lParam) {
+            switch (uMsg) {
+                case WM_ENTERSIZEMOVE -> placement.begin();
+                case WM_MOVING -> placement.moving();
+                case WM_SIZING -> placement.sizing();
+                case WM_EXITSIZEMOVE -> placement.end();
+                case WM_WINDOWPOSCHANGING -> placement.preparePosition(oldWndProc, lParam);
+            }
             return switch (uMsg) {
                 case WM_NCCALCSIZE -> handleNcCalcSize(hWnd, wParam, lParam);
                 case WM_GETMINMAXINFO -> handleGetMinMaxInfo(hWnd, wParam, lParam);
@@ -314,9 +327,14 @@ final class Win32WindowBridge {
                 return User32.INSTANCE.CallWindowProc(oldWndProc, hWnd, WM_NCCALCSIZE, wParam, lParam);
             }
             if (User32Ex.INSTANCE.IsZoomed(hWnd)) {
-                MONITORINFO monitor = currentMonitorInfo(hWnd);
+                Pointer rectPtr = new Pointer(lParam.longValue());
+                RECT proposed = new RECT();
+                proposed.left = rectPtr.getInt(0);
+                proposed.top = rectPtr.getInt(4);
+                proposed.right = rectPtr.getInt(8);
+                proposed.bottom = rectPtr.getInt(12);
+                MONITORINFO monitor = Win32WindowPlacement.forRect(proposed);
                 if (monitor != null) {
-                    Pointer rectPtr = new Pointer(lParam.longValue());
                     rectPtr.setInt(0, monitor.rcWork.left);
                     rectPtr.setInt(4, monitor.rcWork.top);
                     rectPtr.setInt(8, monitor.rcWork.right);
@@ -328,7 +346,7 @@ final class Win32WindowBridge {
 
         private LRESULT handleGetMinMaxInfo(HWND hWnd, WPARAM wParam, LPARAM lParam) {
             LRESULT result = User32.INSTANCE.CallWindowProc(oldWndProc, hWnd, WM_GETMINMAXINFO, wParam, lParam);
-            MONITORINFO monitor = currentMonitorInfo(hWnd);
+            MONITORINFO monitor = placement.current();
             if (monitor != null && lParam.longValue() != 0) {
                 MinMaxInfo info = new MinMaxInfo(new Pointer(lParam.longValue()));
                 info.ptMaxPosition.x = monitor.rcWork.left - monitor.rcMonitor.left;
@@ -401,6 +419,7 @@ final class Win32WindowBridge {
         }
 
         private LRESULT handleDestroy(HWND hWnd, int uMsg, WPARAM wParam, LPARAM lParam) {
+            placement.close();
             SESSIONS.remove(hWnd);
             HANDLES.remove(stage);
             Pointer previous = oldWndProc;
@@ -457,21 +476,16 @@ final class Win32WindowBridge {
             return toPhysicalRect(bounds, origin.x, origin.y, scale, scale);
         }
 
-        private static MONITORINFO currentMonitorInfo(HWND hWnd) {
-            HMONITOR monitor = User32.INSTANCE.MonitorFromWindow(hWnd, WinUser.MONITOR_DEFAULTTONEAREST);
-            if (monitor == null) return null;
-            MONITORINFO info = new MONITORINFO();
-            info.cbSize = info.size();
-            return User32.INSTANCE.GetMonitorInfo(monitor, info).booleanValue() ? info : null;
-        }
     }
 
     /** 补全 jna-platform User32 缺失的 DPI 与非客户区追踪函数签名。 */
-    private interface User32Ex extends User32 {
+    interface User32Ex extends User32 {
         User32Ex INSTANCE = Native.load("user32", User32Ex.class, W32APIOptions.DEFAULT_OPTIONS);
 
         Pointer SetWindowLongPtr(HWND hWnd, int nIndex, WinUser.WindowProc dwNewLong);
         boolean ClientToScreen(HWND hWnd, POINT lpPoint);
+        boolean IsIconic(HWND hWnd);
+        boolean IsWindowArranged(HWND hWnd);
         boolean IsZoomed(HWND hWnd);
         int GetDpiForWindow(HWND hWnd);
         boolean TrackMouseEvent(TrackMouseEvent lpEventTrack);
