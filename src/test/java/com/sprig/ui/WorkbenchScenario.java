@@ -369,11 +369,18 @@ public final class WorkbenchScenario {
 
     private static void drag(javafx.scene.Node from, javafx.scene.Node to) throws Exception {
         var robot = fx(javafx.scene.robot.Robot::new);
+        waitFor(() -> {
+            if (!stage.isFocused() && !(from.getScene().getWindow() instanceof javafx.stage.Popup)) return false;
+            var bounds = from.localToScreen(from.getBoundsInLocal());
+            if (bounds == null || bounds.isEmpty()) return false;
+            if (from.isHover() && bounds.contains(robot.getMousePosition())) return true;
+            robot.mouseMove(bounds.getCenterX(), bounds.getCenterY());
+            return false;
+        });
         var start = fx(() -> from.localToScreen(from.getBoundsInLocal()));
         var end = fx(() -> to.localToScreen(to.getBoundsInLocal()));
         fx(() -> {
-            assertTrue(stage.isFocused() || from.getScene().getWindow() instanceof javafx.stage.Popup);
-            robot.mouseMove(start.getCenterX(), start.getCenterY());
+            assertTrue(from.isHover(), "拖放起点已离开测试控件");
             robot.mousePress(javafx.scene.input.MouseButton.PRIMARY);
             return null;
         });
@@ -387,6 +394,13 @@ public final class WorkbenchScenario {
                     return null;
                 });
             }
+            var over = javafx.css.PseudoClass.getPseudoClass("file-over");
+            waitFor(() -> {
+                for (var node = to; node != null; node = node.getParent()) {
+                    if (node.getPseudoClassStates().contains(over)) return true;
+                }
+                return false;
+            });
         } finally {
             fx(() -> { robot.mouseRelease(javafx.scene.input.MouseButton.PRIMARY); return null; });
         }
