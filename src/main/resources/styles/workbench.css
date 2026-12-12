@@ -135,3 +135,23 @@
 .window-controls .window-close:hover .glyph {
     -fx-text-fill: white;
 }
+
+.global-files, .global-files .list-cell {
+    -fx-background-color: -sprig-surface; -fx-text-fill: -fx-text-background-color;
+}
+.global-files .list-cell:filled:hover, .summary-file:hover { -fx-background-color: -sprig-hover; }
+.global-files .list-cell:filled:selected { -fx-background-color: -sprig-selected; }
+.file-summary {
+    -fx-padding: 12 10; -fx-background-color: -sprig-surface; -fx-background-radius: 16;
+    -fx-border-color: -sprig-line; -fx-border-radius: 16;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,.22), 18, 0, 0, 5);
+}
+.summary-scroll, .summary-scroll .viewport { -fx-background-color: transparent; -fx-padding: 0; }
+.summary-scroll .separator { -fx-padding: 5 4; }
+.summary-heading { -fx-padding: 2 6; -fx-font-weight: bold; -fx-opacity: .7; }
+.summary-file { -fx-padding: 6; -fx-graphic-text-gap: 10; -fx-background-radius: 6; -fx-cursor: hand; }
+.file-hint {
+    -fx-padding: 5 10; -fx-background-radius: 8; -fx-background-color: -sprig-accent;
+    -fx-text-fill: -sprig-surface; -fx-font-weight: bold;
+}
+*:file-over { -fx-border-color: -sprig-accent; -fx-border-width: 2; -fx-border-radius: 8; }

@@ -46,13 +46,16 @@ public final class WorkbenchScenario {
             var child = ctx.topicTreeService().createChildNode(ws, parent, "第二话题");
             ctx.fileService().writeTextFile(ws, "files/test.md", "# 资料\n\n正文 **重点 Bold**", null);
             fx(() -> { w.refreshNodes(ws, () -> {}); return null; });
-            waitFor(() -> w.nodes.containsKey(child.id()) && w.filesPanel.entries().size() >= 3);
+            waitFor(() -> w.nodes.containsKey(child.id()) && w.catalog.entries().size() >= 3);
             ContentKey a = new ContentKey(ws, false, parent);
             ContentKey b = new ContentKey(ws, false, child.id());
             ContentKey file = new ContentKey(ws, true, "files/test.md");
+            checkFiles(ws, child.dirRelativePath());
+            if (Boolean.getBoolean("sprig.test.drag")) checkDrag(data, parent);
             checkUsageBar();
             checkPreview(a, b, file);
             checkSending(a, b);
+            if (Boolean.getBoolean("sprig.test.drag")) assertEquals(3, ctx.chatService().fileSources(parent).size());
             checkInlineActions(data, a);
             checkSplit(a, b, file);
             waitFor(() -> w.lookupAll(".web-view").stream().filter(v -> v.isVisible() && v instanceof WebView web
@@ -314,6 +317,106 @@ public final class WorkbenchScenario {
     private static Object script(String js) {
         WebView view = (WebView) w.bench.current().view().lookup(".web-view");
         return view.getEngine().getDocument() == null ? null : view.getEngine().executeScript(js);
+    }
+
+    private static void checkDrag(Path data, String parent) throws Exception {
+        Path upload = Files.writeString(data.resolve("drop.json"), "{}");
+        var external = new javafx.scene.control.Label("测试拖放");
+        fx(() -> {
+            external.setOnDragDetected(event -> {
+                var content = new javafx.scene.input.ClipboardContent();
+                content.putFiles(java.util.List.of(upload.toFile()));
+                external.startDragAndDrop(javafx.scene.input.TransferMode.COPY).setContent(content);
+                event.consume();
+            });
+            w.filesPanel.setTop(external);
+            stage.toFront();
+            stage.requestFocus();
+            return null;
+        });
+        waitFor(() -> stage.isFocused() && external.getWidth() > 0);
+        drag(external, fx(() -> w.filesPanel.lookup(".global-files")));
+        waitFor(() -> w.catalog.find("files/drop.json") != null);
+        drag(external, fx(WorkbenchScenario::input));
+        waitFor(() -> w.catalog.find("files/drop (2).json") != null && chips() == 1);
+        var cell = fx(() -> w.filesPanel.lookupAll(".list-cell").stream()
+                .filter(v -> v instanceof javafx.scene.control.ListCell<?> c && "test.md".equals(c.getText()))
+                .findFirst().orElseThrow());
+        drag(cell, fx(WorkbenchScenario::input));
+        waitFor(() -> chips() == 2);
+        drag(cell, fx(WorkbenchScenario::input));
+        fx(() -> {
+            assertEquals(2, chips());
+            assertTrue(input().getText().isEmpty());
+            w.filesPanel.setTop(null);
+            w.bench.current().view().lookupAll(".button").stream().filter(Button.class::isInstance)
+                    .map(Button.class::cast).filter(b -> "节点摘要".equals(b.getAccessibleText()))
+                    .findFirst().orElseThrow().fire();
+            return null;
+        });
+        waitFor(() -> summaryRow() != null);
+        drag(fx(WorkbenchScenario::summaryRow), fx(WorkbenchScenario::input));
+        waitFor(() -> chips() == 3);
+        assertTrue(ctx.chatService().fileSources(parent).isEmpty());
+    }
+
+    private static javafx.scene.Node summaryRow() {
+        return Window.getWindows().stream().map(window -> window.getScene().lookup(".summary-file"))
+                .filter(java.util.Objects::nonNull).findFirst().orElse(null);
+    }
+
+    private static int chips() { return w.bench.current().view().lookupAll(".chip").size(); }
+
+    private static void drag(javafx.scene.Node from, javafx.scene.Node to) throws Exception {
+        var robot = fx(javafx.scene.robot.Robot::new);
+        var start = fx(() -> from.localToScreen(from.getBoundsInLocal()));
+        var end = fx(() -> to.localToScreen(to.getBoundsInLocal()));
+        fx(() -> {
+            assertTrue(stage.isFocused() || from.getScene().getWindow() instanceof javafx.stage.Popup);
+            robot.mouseMove(start.getCenterX(), start.getCenterY());
+            robot.mousePress(javafx.scene.input.MouseButton.PRIMARY);
+            return null;
+        });
+        try {
+            for (int i = 1; i <= 16; i++) {
+                double ratio = i / 16.0;
+                Thread.sleep(35);
+                fx(() -> {
+                    robot.mouseMove(start.getCenterX() + (end.getCenterX() - start.getCenterX()) * ratio,
+                            start.getCenterY() + (end.getCenterY() - start.getCenterY()) * ratio);
+                    return null;
+                });
+            }
+        } finally {
+            fx(() -> { robot.mouseRelease(javafx.scene.input.MouseButton.PRIMARY); return null; });
+        }
+        Thread.sleep(200);
+    }
+
+    private static void checkFiles(String ws, String dir) throws Exception {
+        fx(() -> {
+            var list = (javafx.scene.control.ListView<?>) w.filesPanel.lookup(".global-files");
+            assertEquals(1, list.getItems().size());
+            w.bench.current().view().lookupAll(".button").stream().filter(Button.class::isInstance)
+                    .map(Button.class::cast).filter(b -> "节点摘要".equals(b.getAccessibleText()))
+                    .findFirst().orElseThrow().fire();
+            return null;
+        });
+        waitFor(() -> Window.getWindows().stream().anyMatch(window ->
+                window.getScene().getRoot().lookupAll(".summary-heading").size() == 3));
+        fx(() -> {
+            Window.getWindows().stream().filter(window -> window instanceof javafx.stage.Popup)
+                    .toList().forEach(Window::hide);
+            w.moveFile("files/test.md", dir + "/renamed.md");
+            return null;
+        });
+        waitFor(() -> !w.isDisabled() && w.catalog.find(dir + "/renamed.md") != null);
+        fx(() -> {
+            assertTrue(((javafx.scene.control.ListView<?>) w.filesPanel.lookup(".global-files")).getItems().isEmpty());
+            w.moveFile(dir + "/renamed.md", "files/test.md");
+            return null;
+        });
+        waitFor(() -> !w.isDisabled() && w.catalog.find("files/test.md") != null);
     }
 
     private static void checkSplit(ContentKey a, ContentKey b, ContentKey file) throws Exception {

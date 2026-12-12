@@ -78,6 +78,16 @@ final class WorkbenchState {
         return Double.isFinite(value) && value > 0;
     }
 
+    void rememberFiles(String ws, Map<String, String> keys) {
+        var previous = new HashMap<>(repo.identities(ws));
+        var known = new java.util.HashSet<>(previous.values());
+        int size = previous.size();
+        keys.forEach((path, id) -> {
+            if (!known.contains(id)) previous.putIfAbsent(path, id);
+        });
+        if (previous.size() != size) repo.syncFiles(ws, previous, Map.of(), null, Map.of());
+    }
+
     void syncFiles(String ws, Map<String, String> keys, Map<String, String> explicit) {
         var previous = repo.identities(ws);
         if (explicit.isEmpty() && previous.equals(keys)) return;

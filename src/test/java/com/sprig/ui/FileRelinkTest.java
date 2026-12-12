@@ -54,6 +54,11 @@ class FileRelinkTest {
         assertEquals(old, messages.findMessageById("u").orElseThrow().content());
         assertEquals(2, messages.fileSources(node.id()).size());
         assertTrue(messages.fileSources(node.id()).contains(next));
+        assertThrows(SprigException.class, () -> files.moveFile(id, next, node.dirRelativePath() + "/cognition.md", () -> {}));
+        files.writeTextFile(id, "files/conflict.md", "existing", null);
+        assertThrows(SprigException.class, () -> files.moveFile(id, next, "files/conflict.md", () -> {}));
+        assertEquals("existing", files.readTextFile(id, "files/conflict.md"));
+        assertEquals("hello", files.readTextFile(id, next));
         Path root = storage.resolveWorkspaceRoot(ws.rootRelativePath());
         Files.move(root.resolve(next), root.resolve(old));
         scan.run();

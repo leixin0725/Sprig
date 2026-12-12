@@ -2,219 +2,150 @@ package com.sprig.ui;
 
 import com.sprig.application.WorkspaceFileService;
 import com.sprig.application.WorkspaceFileService.WorkspaceFileEntry;
-import javafx.application.Platform;
 import javafx.geometry.Insets;
-import javafx.geometry.Pos;
-import javafx.scene.control.Alert;
-import javafx.scene.control.Button;
-import javafx.scene.control.ButtonType;
-import javafx.scene.control.ContextMenu;
-import javafx.scene.control.Dialog;
-import javafx.scene.control.Label;
-import javafx.scene.control.MenuItem;
-import javafx.scene.control.TextArea;
-import javafx.scene.control.TextField;
-import javafx.scene.control.Tooltip;
-import javafx.scene.control.TreeCell;
-import javafx.scene.control.TreeItem;
-import javafx.scene.control.TreeView;
+import javafx.scene.control.*;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
-import javafx.stage.FileChooser;
 
-import java.io.File;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-/** 文件树以工作区相对路径定位文档，导航选择与刷新列表互不触发。 */
+/** 全局文件按名称平铺，所有操作仍使用完整的工作区相对路径。 */
 public final class WorkspaceFilesPanel extends BorderPane {
+    private final MainWindow w;
     private final WorkspaceFileService files;
     private final ThemeManager themes;
-    private final BiConsumer<String, Boolean> open;
-    private final Consumer<String> edit;
-    private final Consumer<String> deleted;
-    private final Consumer<String> side;
+    private final ListView<WorkspaceFileEntry> list = new ListView<>();
+    private final Map<String, Integer> counts = new HashMap<>();
     private Predicate<String> canDelete = path -> true;
-    private final TreeView<String> tree = new TreeView<>();
-    private final Map<String, TreeItem<String>> items = new HashMap<>();
-    private final Map<String, String> nodeTitles = new HashMap<>();
-    private final Map<String, WorkspaceFileEntry> byPath = new HashMap<>();
-    private final Button editButton = Icons.button("pencil", "编辑", this::editSelected);
-    private final Button deleteButton = Icons.button("trash-2", "删除文件", () -> selected(this::delete));
-    private List<WorkspaceFileEntry> entries = List.of();
     private String workspace;
     private String selectedPath;
-    private int revision;
 
-    WorkspaceFilesPanel(WorkspaceFileService files, ThemeManager theme, BiConsumer<String, Boolean> open,
-                        Consumer<String> edit, Consumer<String> deleted, Consumer<String> side) {
-        this.files = files;
-        this.themes = theme;
-        this.open = open;
-        this.edit = edit;
-        this.deleted = deleted;
-        this.side = side;
-        initLayout();
-    }
-
-    private void initLayout() {
+    WorkspaceFilesPanel(MainWindow window) {
+        w = window;
+        files = w.files;
+        themes = w.themeManager;
         setMinSize(0, 0);
-        HBox header = new HBox(2, Icons.button("file-up", "导入文本文件", this::importFile),
-                Icons.button("clipboard-paste", "粘贴建档", this::paste), editButton, deleteButton,
-                Icons.button("refresh-cw", "刷新文件列表", this::refresh));
-        header.setAlignment(Pos.CENTER_LEFT);
-        header.getStyleClass().add("panel-header");
-        deleteButton.getStyleClass().add("danger");
-        tree.setShowRoot(false);
-        tree.setFixedCellSize(24);
-        tree.setCellFactory(view -> new FileCell());
-        tree.getSelectionModel().selectedItemProperty().addListener((o, old, item) -> updateButtons(item));
-        tree.setOnKeyPressed(event -> {
-            if (event.getCode() == KeyCode.ENTER) selected(path -> open.accept(path, true));
+        list.getStyleClass().add("global-files");
+        list.setFixedCellSize(28);
+        list.setCellFactory(view -> new FileCell());
+        list.setOnKeyPressed(event -> {
+            var selected = list.getSelectionModel().getSelectedItem();
+            if (event.getCode() == KeyCode.ENTER && selected != null) w.openFile(selected.relativePath(), true);
         });
-        updateButtons(null);
-        setTop(header);
-        setCenter(tree);
+        Hyperlink empty = new Hyperlink("拖入文件或点击上传");
+        empty.setOnAction(e -> upload());
+        list.setPlaceholder(empty);
+        setCenter(list);
+        FileTransfer.install(w, this, null, this::selectEntry);
     }
 
+    Button addButton() {
+        var button = Icons.button("plus", "添加工作区文件");
+        var menu = new ContextMenu(Workbench.item("上传文件", this::upload), Workbench.item("粘贴建档", this::paste));
+        button.setOnAction(e -> menu.show(button, javafx.geometry.Side.BOTTOM, 0, 0));
+        return button;
+    }
+
+    private void upload() { FileTransfer.choose(w, this::selectEntry); }
+    private void selectEntry(WorkspaceFileEntry entry) { select(entry.relativePath()); }
     void setCanDelete(Predicate<String> guard) { canDelete = guard; }
-
-    List<WorkspaceFileEntry> entries() { return entries; }
-
-    void setNodeTitles(Iterable<com.sprig.domain.TopicNode> nodes) {
-        nodeTitles.clear();
-        nodes.forEach(n -> nodeTitles.put(n.dirRelativePath(), n.title()));
-        tree.refresh();
-    }
 
     void showWorkspace(String ws) {
         workspace = ws;
         selectedPath = null;
-        items.clear();
-        display(List.of());
-        setDisable(ws == null);
-        refresh();
+        setDisable(false);
     }
 
-    void refresh() {
-        String ws = workspace;
-        int generation = ++revision;
-        if (ws == null) return;
-        CompletableFuture.supplyAsync(() -> files.listFiles(ws, null, false)).whenCompleteAsync((list, error) -> {
-            if (generation != revision) return;
-            if (error == null) display(list);
-            else showError(error);
-        }, Platform::runLater);
-    }
-
-    private void display(List<WorkspaceFileEntry> list) {
-        entries = List.copyOf(list);
-        Map<String, TreeItem<String>> old = new HashMap<>(items);
-        items.clear();
-        byPath.clear();
-        TreeItem<String> root = new TreeItem<>("");
-        root.setExpanded(true);
-        items.put("", root);
-        for (WorkspaceFileEntry entry : list) {
-            byPath.put(entry.relativePath(), entry);
-            TreeItem<String> parent = root;
-            for (String name : entry.relativePath().split("/")) {
-                String path = parent == root ? name : parent.getValue() + "/" + name;
-                TreeItem<String> child = items.get(path);
-                if (child == null) {
-                    child = new TreeItem<>(path);
-                    child.setExpanded(!old.containsKey(path) || old.get(path).isExpanded());
-                    parent.getChildren().add(child);
-                    items.put(path, child);
-                }
-                parent = child;
-            }
-        }
-        tree.setRoot(root);
+    void display(List<WorkspaceFileEntry> entries) {
+        counts.clear();
+        entries.forEach(entry -> counts.merge(entry.name(), 1, Integer::sum));
+        list.getItems().setAll(entries);
+        list.refresh();
         select(selectedPath);
     }
 
     void select(String path) {
         selectedPath = path;
-        TreeItem<String> item = items.get(path);
-        if (item == null) {
-            tree.getSelectionModel().clearSelection();
-            return;
+        list.getSelectionModel().clearSelection();
+        if (path == null || !path.startsWith("files/")) return;
+        var entry = w.catalog.find(path);
+        if (entry != null) {
+            list.getSelectionModel().select(entry);
+            list.scrollTo(entry);
         }
-        if (tree.getSelectionModel().getSelectedItem() == item) return;
-        for (var parent = item.getParent(); parent != null; parent = parent.getParent()) {
-            parent.setExpanded(true);
-        }
-        tree.getSelectionModel().select(item);
-        tree.scrollTo(tree.getRow(item));
     }
 
-    private void updateButtons(TreeItem<String> item) {
-        if (item != null) selectedPath = item.getValue();
-        WorkspaceFileEntry file = item == null ? null : byPath.get(item.getValue());
-        editButton.setDisable(file == null);
-        deleteButton.setDisable(file == null || file.cognitionFile());
-    }
-
-    private void editSelected() { selected(edit); }
-
-    private void selected(Consumer<String> action) {
-        TreeItem<String> item = tree.getSelectionModel().getSelectedItem();
-        if (item != null && byPath.containsKey(item.getValue())) action.accept(item.getValue());
-    }
-
-    private final class FileCell extends TreeCell<String> {
+    private final class FileCell extends ListCell<WorkspaceFileEntry> {
         FileCell() {
+            prefWidthProperty().bind(list.widthProperty().subtract(20));
             setOnMouseClicked(event -> {
-                if (event.getButton() == MouseButton.PRIMARY && byPath.containsKey(getItem())) {
-                    open.accept(getItem(), event.getClickCount() > 1);
+                if (event.getButton() == MouseButton.PRIMARY && getItem() != null && event.isStillSincePress()) {
+                    w.openFile(getItem().relativePath(), event.getClickCount() > 1);
                 }
             });
+            FileTransfer.source(w, this, this::getItem);
         }
 
         @Override
-        protected void updateItem(String path, boolean empty) {
-            super.updateItem(path, empty);
+        protected void updateItem(WorkspaceFileEntry file, boolean empty) {
+            super.updateItem(file, empty);
             setContextMenu(null);
             setTooltip(null);
             setGraphic(null);
             setText(null);
-            if (empty || path == null) return;
-            WorkspaceFileEntry file = byPath.get(path);
-            setText(nodeTitles.getOrDefault(path, path.substring(path.lastIndexOf('/') + 1)));
-            setTooltip(new Tooltip(path));
-            setGraphic(Icons.glyph(file == null ? "folder" : file.cognitionFile() ? "brain" : "file-text"));
-            if (file != null) setContextMenu(fileMenu(file));
+            if (empty || file == null) return;
+            setText(counts.getOrDefault(file.name(), 0) > 1 ? file.relativePath().substring(6) : file.name());
+            setTooltip(new Tooltip(file.relativePath()));
+            setGraphic(Icons.glyph("file-text"));
+            setContextMenu(fileMenu(file, false));
         }
     }
 
-    private ContextMenu fileMenu(WorkspaceFileEntry file) {
+    ContextMenu fileMenu(WorkspaceFileEntry file, boolean source) {
         String path = file.relativePath();
-        MenuItem remove = Workbench.item("删除文件", () -> delete(path));
-        remove.setDisable(file.cognitionFile());
-        remove.getStyleClass().add("danger");
-        return new ContextMenu(Workbench.item("打开", () -> open.accept(path, true)),
-                Workbench.item("在侧边打开", () -> side.accept(path)),
-                Workbench.item("编辑", () -> edit.accept(path)), remove);
+        var menu = new ContextMenu(Workbench.item("打开", () -> w.openFile(path, true)),
+                Workbench.item("在侧边打开", () -> w.bench.open(w.file(path), true, true)));
+        if (source) return menu;
+        menu.getItems().add(Workbench.item("编辑", () -> w.editFile(path)));
+        if (!file.cognitionFile()) {
+            MenuItem remove = Workbench.item("删除文件", () -> delete(path));
+            remove.getStyleClass().add("danger");
+            menu.getItems().addAll(Workbench.item("重命名", () -> rename(file)),
+                    Workbench.item("移动到…", () -> move(file)), remove);
+        }
+        return menu;
     }
 
-    private void importFile() {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("导入文本资料");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("UTF-8 文本文件", "*.txt", "*.md"));
-        File file = chooser.showOpenDialog(getScene().getWindow());
-        if (file == null || !canWrite("files/" + file.getName())) return;
-        String ws = workspace;
-        mutate(ws, () -> files.importFile(ws, "files", file.toPath()), entry -> select(entry.relativePath()));
+    private void rename(WorkspaceFileEntry file) {
+        w.prompt("重命名文件", file.name()).ifPresent(name -> {
+            if (name.isBlank() || name.contains("/") || name.contains("\\") || name.contains(":")) {
+                w.tasks.error(new IllegalArgumentException("请输入不含路径的文件名"));
+                return;
+            }
+            String from = file.relativePath();
+            w.moveFile(from, from.substring(0, from.lastIndexOf('/') + 1) + name.trim());
+        });
+    }
+
+    private void move(WorkspaceFileEntry file) {
+        Map<String, String> targets = new java.util.LinkedHashMap<>();
+        targets.put("工作区文件", "files");
+        w.nodes.values().stream().filter(n -> !n.archived()).forEach(n ->
+                targets.put(n.title() + " · " + n.id(), n.dirRelativePath()));
+        targets.values().removeIf(dir -> file.relativePath().equals(dir + "/" + file.name()));
+        if (targets.isEmpty()) return;
+        var dialog = new ChoiceDialog<>(targets.keySet().iterator().next(), targets.keySet());
+        dialog.setTitle("移动文件");
+        dialog.setHeaderText("将 " + file.name() + " 移动到");
+        themes.styleDialog(dialog);
+        dialog.showAndWait().ifPresent(label -> w.moveFile(file.relativePath(), targets.get(label) + "/" + file.name()));
     }
 
     private void paste() {
@@ -226,7 +157,7 @@ public final class WorkspaceFilesPanel extends BorderPane {
         TextArea body = new TextArea();
         body.setWrapText(true);
         body.setPrefRowCount(10);
-        VBox box = new VBox(8, new Label("文件名（.md 或 .txt）"), name, new Label("正文"), body);
+        VBox box = new VBox(8, new Label("文件名（含扩展名）"), name, new Label("正文"), body);
         box.setPadding(new Insets(10));
         box.setPrefWidth(480);
         dialog.getDialogPane().setContent(box);
@@ -248,7 +179,7 @@ public final class WorkspaceFilesPanel extends BorderPane {
     }
 
     boolean canWrite(String path) {
-        boolean exists = byPath.keySet().stream().anyMatch(path::equalsIgnoreCase);
+        boolean exists = w.catalog.entries().stream().map(WorkspaceFileEntry::relativePath).anyMatch(path::equalsIgnoreCase);
         return !exists || confirm("覆盖已有文件？", path);
     }
 
@@ -265,27 +196,20 @@ public final class WorkspaceFilesPanel extends BorderPane {
         mutate(ws, () -> {
             files.deleteTextFile(ws, path);
             return path;
-        }, deleted);
+        }, removed -> w.bench.close(w.file(removed)));
     }
 
     private <T> void mutate(String ws, Supplier<T> operation, Consumer<T> success) {
         setDisable(true);
-        CompletableFuture.supplyAsync(operation).whenCompleteAsync((result, error) -> {
+        w.tasks.run(operation, result -> {
             if (!ws.equals(workspace)) return;
             setDisable(false);
-            if (error != null) {
-                showError(error);
-                return;
-            }
             success.accept(result);
-            refresh();
-        }, Platform::runLater);
-    }
-
-    private void showError(Throwable error) {
-        Alert alert = new Alert(Alert.AlertType.ERROR, error.getCause().getMessage());
-        alert.setHeaderText("工作区文件操作失败");
-        themes.styleDialog(alert);
-        alert.showAndWait();
+            w.catalog.refresh();
+        }, error -> {
+            if (!ws.equals(workspace)) return;
+            setDisable(false);
+            w.tasks.error(error);
+        });
     }
 }

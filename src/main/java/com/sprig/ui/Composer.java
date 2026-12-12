@@ -8,7 +8,6 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.*;
 import javafx.scene.text.Text;
-import javafx.stage.FileChooser;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Consumer;
@@ -63,6 +62,7 @@ final class Composer extends VBox {
                 Platform.runLater(this::choose);
             }
         });
+        FileTransfer.install(w, this, this::referenceFile, this::referenceFile);
         refreshPinned();
         redraw();
     }
@@ -135,7 +135,7 @@ final class Composer extends VBox {
             redraw();
             w.changed();
         }
-        focus();
+        if (w.bench.layout.active.selected != null && key.equals(w.bench.layout.active.selected)) focus();
     }
 
     private void redraw() {
@@ -174,7 +174,7 @@ final class Composer extends VBox {
         });
         w.nodes.values().stream().filter(n -> !n.archived() && !n.id().equals(key.id()))
                 .forEach(n -> choices.getItems().add(w.topic(n.id())));
-        w.filesPanel.entries().forEach(f -> choices.getItems().add(w.file(f.relativePath())));
+        w.catalog.entries().forEach(f -> choices.getItems().add(w.file(f.relativePath())));
         choices.getSelectionModel().selectFirst();
         CheckBox fixed = new CheckBox("固定引用，直至解除");
         dialog.getDialogPane().setContent(new VBox(10, choices, fixed));
@@ -185,15 +185,11 @@ final class Composer extends VBox {
     }
 
     private void attach() {
-        FileChooser chooser = new FileChooser();
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("文本文件", "*.txt", "*.md"));
-        var file = chooser.showOpenDialog(getScene().getWindow());
-        if (file == null || !w.filesPanel.canWrite("files/" + file.getName())) return;
-        w.tasks.run(() -> w.files.importFile(key.workspace(), "files", file.toPath()), entry -> {
-            if (!disposed) {
-                w.filesPanel.refresh();
-                add(FILE, entry.relativePath(), entry.name(), false);
-            }
-        });
+        FileTransfer.choose(w, this::referenceFile);
+    }
+
+    private void referenceFile(com.sprig.application.WorkspaceFileService.WorkspaceFileEntry file) {
+        if (!key.workspace().equals(w.workspace())) return;
+        add(FILE, file.relativePath(), file.name(), false);
     }
 }

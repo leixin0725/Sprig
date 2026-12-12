@@ -32,6 +32,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
     private final AtomicBoolean queued = new AtomicBoolean();
     private List<ChatMessage> messages = List.of();
     private List<ChatEvent> events = List.of();
+    private final NodeFilesPopover summary;
     private boolean disposed, refreshing, dirty, forceBottom;
     private final Set<String> deciding = new HashSet<>();
 
@@ -43,6 +44,8 @@ final class ChatView extends BorderPane implements Workbench.Page {
         reader = new ReadingView(w.renderer, w.files, key.workspace(), null, w.themeManager, this::action);
         timeline = new ChatTimeline(reader::markdown);
         composer = new Composer(w, key, draft, this::send);
+        summary = new NodeFilesPopover(w, key);
+        visibleProperty().addListener((o, old, visible) -> { if (!visible) summary.hide(); });
         inspect = Icons.button("info", "请求与用量检查", this::openInspectionDialog);
         setCenter(reader);
         setBottom(new VBox(composer, usageBar));
@@ -58,6 +61,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
     @Override public void focus() { composer.focus(); }
 
     @Override public void dispose() {
+        summary.hide();
         disposed = true;
         frame.stop();
         unsubscribe.run();
@@ -73,6 +77,13 @@ final class ChatView extends BorderPane implements Workbench.Page {
             if (!disposed && revision == usageRevision && data != null) usageBar.update(data);
         });
     }
+
+    void hideInactiveSummary() {
+        var owner = w.bench.layout.owner(key);
+        if (owner == null || !key.equals(owner.selected)) summary.hide();
+    }
+
+    void refreshSummary() { summary.refresh(); }
 
     void updateTopic() {
         TopicNode topic = w.nodes.get(key.id());
@@ -92,7 +103,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
         path.setMinWidth(0);
         Button branch = Icons.button("git-branch-plus", "创建子话题", () -> w.createChild(topic));
         branch.setDisable(topic.archived());
-        HBox header = new HBox(3, path, status, branch, inspect);
+        HBox header = new HBox(3, path, status, branch, inspect, summary.button);
         header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("chat-header");
         setTop(header);
@@ -150,6 +161,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
         w.tasks.run(() -> w.chat.sendMessage(key.workspace(), key.id(), text, refs), id -> {
             w.track(key);
             draft.refs.removeAll(refs);
+            summary.refresh();
             if (draft.text.equals(text)) draft.text = "";
             w.changed();
             if (disposed) {
