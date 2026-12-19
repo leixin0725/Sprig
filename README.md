@@ -11,6 +11,7 @@ flowchart TB
     Bootstrap --> Persistence["persistence (SQLite + NIO)"]
     Bootstrap --> Model["model (LangChain4j / 假模型)"]
     Bootstrap --> Tools["tools (Agent 工具注册)"]
+    Bootstrap --> Document["document (常用文件格式适配)"]
     UI --> App
     UI --> Domain["domain (纯 Java 领域模型)"]
     App --> Domain
@@ -20,16 +21,19 @@ flowchart TB
     Model --> Domain
     Tools --> App
     Tools --> Domain
+    Document --> App
+    Document --> Domain
 ```
 
 | 模块 | 职责概要 | 源码入口 |
 | --- | --- | --- |
 | `domain` | 工作区、话题节点、消息、请求状态、引用与检查报告等纯 Java 记录与枚举 | [src/main/java/com/sprig/domain](src/main/java/com/sprig/domain) |
-| `application` | 工作区管理、对话状态机、话题建枝/改写/归档/删除、共享文件服务、中文检索、引用管理与上下文组装 | [src/main/java/com/sprig/application](src/main/java/com/sprig/application) |
+| `application` | 工作区管理、对话状态机、话题建枝/改写/归档/删除、共享文件服务、常用文件用例与事务、中文检索、来源引用、上下文组装与外部打开 | [src/main/java/com/sprig/application](src/main/java/com/sprig/application) |
+| `document` | PDF、Office、ODF 与图片适配：解析、定位、检索、生成、受限修改与视觉渲染 | [src/main/java/com/sprig/document](src/main/java/com/sprig/document) |
 | `persistence` | SQLite 建表与仓储实现、工作区与节点物理目录及 `cognition.md` 初始化 | [src/main/java/com/sprig/persistence](src/main/java/com/sprig/persistence) |
 | `model` | LangChain4j 流式适配、受限多轮工具循环、DeepSeek 配置及离线假模型 | [src/main/java/com/sprig/model](src/main/java/com/sprig/model) |
-| `tools` | 7 个工作区只读/写入/检索/分支建议工具注册与参数边界校验 | [AgentToolRegistry.java](src/main/java/com/sprig/tools/AgentToolRegistry.java) |
-| `ui` | 主窗口、设置弹窗、全窗口深浅主题管理器、话题树、文件浏览编辑面板、可分屏标签组与 Markdown 渲染 | [src/main/java/com/sprig/ui](src/main/java/com/sprig/ui) |
+| `tools` | 8 个工作区读取/检索/写入/文档变更/分支建议工具注册与参数边界校验 | [AgentToolRegistry.java](src/main/java/com/sprig/tools/AgentToolRegistry.java) |
+| `ui` | 主窗口、设置弹窗、全窗口深浅主题管理器、话题树、文件浏览编辑面板、可分屏标签组、来源条与 Markdown 渲染 | [src/main/java/com/sprig/ui](src/main/java/com/sprig/ui) |
 | `bootstrap` | 显式构造器装配与双启动入口（正式入口 / 离线预览入口） | [SprigContext.java](src/main/java/com/sprig/bootstrap/SprigContext.java) |
 
 ## 代码结构与依赖约束
@@ -37,14 +41,18 @@ flowchart TB
 ```text
 Sprig/
 ├── pom.xml                                # 单工程 Maven 构建（JDK 21 类路径）
-├── DECISIONS.md                           # 关键架构决策（D01–D06；D07 已迁出）
+├── DECISIONS.md                           # 关键架构决策（D01–D06、D08；D07 已迁出）
 ├── AGENTS.md                              # 工程开发约定
 ├── DOCUMENTATION.md                       # 文档管理项目 Skill 的迁移入口
+├── THIRD-PARTY-NOTICES.md                 # 第三方分发声明
 ├── docs/_working/                         # 基线需求、技术选型与阶段计划
+├── docs/common-files.md                   # 常用文件支持矩阵、协议与验证记录
 └── src/
     ├── main/java/com/sprig/
     │   ├── domain/                        # 无外部框架依赖的领域载体
+    │   │   └── document/                  # 文档版本、片段、变更与视觉载荷契约
     │   ├── application/                   # 用例与端口（Repository / ModelClient / ToolExecutorPort）
+    │   ├── document/                      # PDF/Office/ODF/图片适配器与容器安全检查
     │   ├── persistence/                   # SQLite + NIO 仓储实现
     │   ├── model/                         # LangChain4jModelClient & FakeModelClient
     │   ├── tools/                         # AgentToolRegistry
@@ -58,15 +66,16 @@ Sprig/
 
 **依赖方向约定**：行列方向为“行依赖列”（`✓` 允许，`✗` 禁止，`—` 同模块）。
 
-| 依赖方 \ 被依赖方 | `domain` | `application` | `persistence` | `model` | `tools` | `ui` | `bootstrap` |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `domain` | — | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| `application` | ✓ | — | ✗ | ✗ | ✗ | ✗ | ✗ |
-| `persistence` | ✓ | ✓ | — | ✗ | ✗ | ✗ | ✗ |
-| `model` | ✓ | ✓ | ✗ | — | ✗ | ✗ | ✗ |
-| `tools` | ✓ | ✓ | ✗ | ✗ | — | ✗ | ✗ |
-| `ui` | ✓ | ✓ | ✗ | ✗ | ✗ | — | ✗ |
-| `bootstrap` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| 依赖方 \ 被依赖方 | `domain` | `application` | `document` | `persistence` | `model` | `tools` | `ui` | `bootstrap` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `domain` | — | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| `application` | ✓ | — | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| `document` | ✓ | ✓ | — | ✗ | ✗ | ✗ | ✗ | ✗ |
+| `persistence` | ✓ | ✓ | ✗ | — | ✗ | ✗ | ✗ | ✗ |
+| `model` | ✓ | ✓ | ✗ | ✗ | — | ✗ | ✗ | ✗ |
+| `tools` | ✓ | ✓ | ✗ | ✗ | ✗ | — | ✗ | ✗ |
+| `ui` | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | — | ✗ |
+| `bootstrap` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 
 ## 核心模块详解
 
@@ -78,7 +87,7 @@ Sprig/
 
 ### `model` 与 `tools`
 - **多提供商模型适配与受限工具循环**（[LangChain4jModelClient.java](src/main/java/com/sprig/model/LangChain4jModelClient.java)）：通过 [SettingsService.java](src/main/java/com/sprig/application/SettingsService.java) 管理 SQLite 中的具名配置，旧版单套设置首次加载时迁移为全局默认。每次提交或重试时固定本轮配置，流式回复和工具循环共用该快照。配置包括模型提供商（支持 DeepSeek、OpenAI、通义千问及自定义 OpenAI 兼容端点）、Base URL、模型名与 API Key（留空时回退环境变量），单轮最多 `6` 次工具迭代、总超时 `90s`。
-- **工具集**（[AgentToolRegistry.java](src/main/java/com/sprig/tools/AgentToolRegistry.java)）：提供 `list_workspace_files`、`read_workspace_file`、`write_workspace_file`、`delete_workspace_file`、`search_workspace`、`read_node_messages` 与 `propose_branch`（结果截断上限 `6000` 字符）。
+- **工具集**（[AgentToolRegistry.java](src/main/java/com/sprig/tools/AgentToolRegistry.java)）：提供 `list_workspace_files`、`read_workspace_file`、`write_workspace_file`、`delete_workspace_file`、`search_workspace`、`mutate_workspace_document`、`read_node_messages` 与 `propose_branch`（结果上限 `6000` 字符；文档读取以续读游标替代盲目截断）。常用文件的格式分派、读取/检索/变更协议、安全边界与验证记录见[常用文件支持](docs/common-files.md)。
 
 ### `ui`
 
@@ -103,6 +112,14 @@ Sprig/
 - 每个对话右上角的「节点摘要」按节点认知、输出内容、来源分组。来源按最近发送顺序去重，未发送草稿不计入。引用文件不可用时保留路径提示。`@` 与快速打开仍可选择其他未归档节点的文件。
 - 拖入左栏会上传，拖入输入框会上传并添加一次性引用。回形针与拖放均支持多文件，同名上传自动追加序号。从左栏或摘要拖入输入框只添加引用。
 - 普通文件可在全局目录和未归档话题间移动。移动前先处理未保存文档，同名目标不会被覆盖。应用内重命名或移动会同步引用和标签。外部改名后重新打开工作区时，Sprig 尝试按文件系统标识恢复路径，详见 [D02](DECISIONS.md#d02--双轨持久化sqlite-管理状态--真实文件系统存放资源)。
+
+### 常用文件与来源
+
+- 除文本外，支持导入并管理 PDF、DOCX/DOC、XLSX/XLS、PPTX/PPT、ODT/ODS/ODP 与 PNG/JPEG/GIF/BMP/WebP；同名自动编号并保持原件字节一致。新增格式不创建内部阅读标签页，点击左栏、快速打开、`@` 选择或来源用本机默认应用打开原件；无可用关联时提供“复制路径 / 打开所在目录”。
+- 输入框与用户消息下方显示文件来源（如 `实验.xlsx · 数据!A1:D11`、`课件.pptx · 第 12 张 · 备注`），悬停可看短摘录；点击默认打开，旁边复制位置。文件内容变化后旧来源标“版本已变化”，文件丢失标“不可用”，移动文件时路径与来源快照一起迁移。
+- Agent 通过 `read_workspace_file` 的概览、范围与续读游标获取有界证据，通过 `search_workspace` 定向定位；二进制/常用文件只由 `mutate_workspace_document` 按已验证格式与操作写回，并先核对版本与期望旧值。修改默认不弹窗，按用户要求或操作风险决定备份/另存；成功报告位置、旧值、新值、备份/另存路径与不变量核对。旧版 DOC/XLS/PPT 首期只读，复杂版式或样式在回归前明确拒绝。
+- 视觉识别按需调用本轮已配置的视觉模型：先说明端点、文件与范围并取得用户许可，再提交必要页/图片；仅作为模型输入，不进入 UI、日志、SQLite 或检索缓存。模型设置可显式声明是否支持图片输入，默认按常见模型名自动判断；无视觉或用户拒绝时只使用文字证据并列出无法理解的图片。
+- 完整格式/操作矩阵、定位语法、安全限制与当前验证记录见[常用文件支持](docs/common-files.md)。
 
 ### 阅读与导航
 
@@ -138,8 +155,14 @@ Sprig/
   ```powershell
   .\mvnw.cmd "-Dtest=ReadingScenario" test
   .\mvnw.cmd "-Dtest=WorkbenchScenario" test
+  .\mvnw.cmd "-Dtest=CommonFilesScenario" test
   # 以下场景会控制鼠标，运行期间请保持测试窗口位于前台。
   .\mvnw.cmd "-Dtest=WorkbenchScenario" "-Dsprig.test.drag=true" test
+  ```
+  三个场景各自调用 `Platform.exit`，须分条命令运行，不要合并在同一个 Surefire JVM 中。
+- **常用文件与事务回归**（全量 `.\mvnw.cmd test` 已包含）：
+  ```powershell
+  .\mvnw.cmd "-Dtest=com.sprig.document.**.*Test,com.sprig.application.DocumentServiceTest,com.sprig.application.BinaryContextAssemblyTest,com.sprig.application.SourceReferenceServiceTest,com.sprig.model.MultimodalToolLoopTest,com.sprig.integration.CommonFilesEndToEndTest,com.sprig.integration.ScannedPdfVisionFlowTest,com.sprig.integration.PdfChapterNavigationTest,com.sprig.integration.SprigContextWiringTest" test
   ```
 - **混合 DPI 双屏复测**。在缩放比例不同的 Windows 显示器上打开含消息的对话，按住标题栏快速往返跨屏，分别在两屏松手。拖动中观察文字和控件是否同步缩放，松手后确认消息右侧、输入框和状态栏完整可见。再用最大化窗口通过 `Win+Shift+方向键` 往返验证。
 - **启动正式桌面应用**（数据默认持久化于 `%USERPROFILE%\.sprig`）：
@@ -161,6 +184,9 @@ Sprig/
 ## 其他知识入口
 
 - 关键设计决策：[DECISIONS.md](DECISIONS.md)
+- 常用文件支持与验证：[docs/common-files.md](docs/common-files.md)
+- 第三方组件与分发声明：[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
+- 运行时依赖清单：[docs/runtime-dependencies.txt](docs/runtime-dependencies.txt)
 - 工程开发规范：[AGENTS.md](AGENTS.md)
 - UI 设计规范：[sprig-ui-design 项目 Skill](../.agents/skills/sprig-ui-design/SKILL.md)
 - 文档管理规范：[sprig-documentation 项目 Skill](../.agents/skills/sprig-documentation/SKILL.md)
