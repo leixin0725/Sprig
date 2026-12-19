@@ -70,6 +70,8 @@ class ContextAssemblyAndReferenceTest {
 
             var assembled = assemblyService.assemble(ws.id(), child.id(), List.of(), List.of(tempDup));
 
+            assertTrue(assembled.systemPrompt().contains("LaTeX"));
+            assertTrue(assembled.systemPrompt().contains("$...$"));
             assertTrue(assembled.systemPrompt().contains("短资料：必须使用 Java 21"));
             assertTrue(assembled.systemPrompt().contains("长文件未全文载入"));
             assertTrue(assembled.systemPrompt().contains("已确认决策 X"));

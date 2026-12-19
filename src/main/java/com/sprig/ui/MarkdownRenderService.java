@@ -33,7 +33,14 @@ public final class MarkdownRenderService {
     }
 
     private static final List<Extension> EXTENSIONS = List.of(
-            TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), new MathExtension());
+            TablesExtension.create(),
+            StrikethroughExtension.builder().requireTwoTildes(true).build(),
+            TaskListItemsExtension.create(),
+            new MathExtension());
+    private static final Pattern BLOCKQUOTE_PREFIX = Pattern.compile("^([ ]{0,3}(?:>[ ]?)*)");
+    private static final Pattern FENCE_OPEN = Pattern.compile("^[ ]{0,3}(`{3,}|~{3,})(.*)$");
+    private static final Pattern TABLE_SEPARATOR = Pattern.compile(
+            "^[ ]{0,3}\\|?[ \\t]*:?-{1,}:?[ \\t]*(?:\\|[ \\t]*:?-{1,}:?[ \\t]*)*\\|?[ \\t]*$");
     private static final String BASE_CSS = ReadingFonts.css() + resource("/styles/markdown.css");
     private static final String LIGHT_CSS = resource("/styles/markdown-light.css");
     private static final String DARK_CSS = resource("/styles/markdown-dark.css");
@@ -63,7 +70,169 @@ public final class MarkdownRenderService {
     }
 
     public String renderToBodyHtml(String markdown) {
-        return markdown == null || markdown.isEmpty() ? "" : renderer.render(parser.parse(markdown));
+        if (markdown == null || markdown.isEmpty()) {
+            return "";
+        }
+        return renderer.render(parser.parse(separateTablesFromParagraphs(markdown)));
+    }
+
+    // commonmark-ext-gfm-tables 0.24.0 仅在段落只有一行时才允许表头启动表格，
+    // 紧跟正文且缺少空行的 GFM 表格会被降级为普通文本。
+    private static String separateTablesFromParagraphs(String markdown) {
+        String normalized = markdown.replace("\r\n", "\n").replace('\r', '\n');
+        String[] lines = normalized.split("\n", -1);
+        StringBuilder out = new StringBuilder(normalized.length() + 16);
+        char fenceChar = 0;
+        int fenceLength = 0;
+        String mathClose = null;
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            if (i > 0) {
+                out.append('\n');
+            }
+            LineParts parts = splitBlockquote(line);
+            if (fenceChar != 0) {
+                if (isFenceClose(parts.content(), fenceChar, fenceLength)) {
+                    fenceChar = 0;
+                    fenceLength = 0;
+                }
+                out.append(line);
+                continue;
+            }
+            if (mathClose != null) {
+                if (parts.content().isBlank() || parts.content().stripTrailing().endsWith(mathClose)) {
+                    mathClose = null;
+                }
+                out.append(line);
+                continue;
+            }
+            var fence = FENCE_OPEN.matcher(parts.content());
+            if (fence.matches()) {
+                String marker = fence.group(1);
+                String info = fence.group(2);
+                if (marker.charAt(0) != '`' || info.indexOf('`') < 0) {
+                    fenceChar = marker.charAt(0);
+                    fenceLength = marker.length();
+                }
+                out.append(line);
+                continue;
+            }
+            String stripped = parts.content().strip();
+            if (stripped.equals("$$") || stripped.equals("\\[")) {
+                mathClose = stripped.equals("$$") ? "$$" : "\\]";
+                out.append(line);
+                continue;
+            }
+            if (i > 0 && i + 1 < lines.length && needsBlankLineBeforeTable(lines[i - 1], parts, lines[i + 1])) {
+                out.append(parts.prefix().stripTrailing()).append('\n');
+            }
+            out.append(line);
+        }
+        return out.toString();
+    }
+
+    private record LineParts(String prefix, String content, int quoteDepth) {}
+
+    private static LineParts splitBlockquote(String line) {
+        var matcher = BLOCKQUOTE_PREFIX.matcher(line);
+        matcher.find();
+        String prefix = matcher.group(1);
+        int depth = 0;
+        for (int i = 0; i < prefix.length(); i++) {
+            if (prefix.charAt(i) == '>') {
+                depth++;
+            }
+        }
+        return new LineParts(prefix, line.substring(prefix.length()), depth);
+    }
+
+    private static boolean isFenceClose(String content, char fenceChar, int fenceLength) {
+        int index = 0;
+        while (index < content.length() && index < 3 && content.charAt(index) == ' ') {
+            index++;
+        }
+        int count = 0;
+        while (index < content.length() && content.charAt(index) == fenceChar) {
+            count++;
+            index++;
+        }
+        return count >= fenceLength && content.substring(index).isBlank();
+    }
+
+    private static boolean needsBlankLineBeforeTable(String previousLine, LineParts header, String nextLine) {
+        LineParts previous = splitBlockquote(previousLine);
+        if (previous.quoteDepth() != header.quoteDepth() || previous.content().isBlank()) {
+            return false;
+        }
+        LineParts separator = splitBlockquote(nextLine);
+        if (separator.quoteDepth() != header.quoteDepth()) {
+            return false;
+        }
+        if (leadingSpaces(header.content()) >= 4 || leadingSpaces(separator.content()) >= 4) {
+            return false;
+        }
+        if (!isTableHeaderAndSeparator(header.content(), separator.content())) {
+            return false;
+        }
+        return !isTableLine(previous.content());
+    }
+
+    private static boolean isTableHeaderAndSeparator(String header, String separator) {
+        if (header.indexOf('|') < 0 || separator.indexOf('|') < 0) {
+            return false;
+        }
+        if (!TABLE_SEPARATOR.matcher(separator).matches() || TABLE_SEPARATOR.matcher(header).matches()) {
+            return false;
+        }
+        int headerCols = countTableCells(header);
+        int sepCols = countTableCells(separator);
+        return headerCols > 0 && sepCols >= headerCols;
+    }
+
+    private static boolean isTableLine(String content) {
+        String trimmed = content.strip();
+        return (trimmed.startsWith("|") && trimmed.endsWith("|"))
+                || (content.indexOf('|') >= 0 && TABLE_SEPARATOR.matcher(content).matches());
+    }
+
+    private static int leadingSpaces(String text) {
+        int count = 0;
+        while (count < text.length()) {
+            char ch = text.charAt(count);
+            if (ch == ' ') {
+                count++;
+            } else if (ch == '\t') {
+                return 4;
+            } else {
+                break;
+            }
+        }
+        return count;
+    }
+
+    private static int countTableCells(String row) {
+        String trimmed = row.strip();
+        int start = trimmed.startsWith("|") ? 1 : 0;
+        int end = trimmed.endsWith("|") && !isEscaped(trimmed, trimmed.length() - 1)
+                ? trimmed.length() - 1 : trimmed.length();
+        if (start >= end) {
+            return 0;
+        }
+        int count = 1;
+        for (int i = start; i < end; i++) {
+            if (trimmed.charAt(i) == '|' && !isEscaped(trimmed, i)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static boolean isEscaped(String text, int index) {
+        int backslashes = 0;
+        for (int i = index - 1; i >= 0 && text.charAt(i) == '\\'; i--) {
+            backslashes++;
+        }
+        return (backslashes & 1) == 1;
     }
 
     public String renderFullDocument(String markdown, Theme theme) {

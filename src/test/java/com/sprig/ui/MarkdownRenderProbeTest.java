@@ -95,4 +95,62 @@ class MarkdownRenderProbeTest {
             assertTrue(MarkdownRenderService.palette(MarkdownRenderService.Theme.LIGHT).contains(color));
         }
     }
+
+    @Test
+    void rendersTableImmediatelyFollowingParagraphAndInsideBlockquote() {
+        String md = """
+                常见统计量（p24–25）：
+                | 名称 | 定义 | 反映 |
+                |---|---|---|
+                | 样本均值 | $\\bar{X} = \\frac{1}{n}\\sum X_i$ | 总体均值 |
+                > 关系：$A_1 = \\bar{X}$。
+
+                > 引用内说明：
+                > | 列1 | 列2 |
+                > |---|---|
+                > | 值1 | 值2 |
+                """;
+        String html = service.renderToBodyHtml(md);
+
+        assertTrue(html.contains("<p>常见统计量（p24–25）：</p>"), html);
+        assertTrue(html.contains("<table>"), html);
+        assertTrue(html.contains("<th>名称</th>"), html);
+        assertTrue(html.contains("class=\"sprig-math\">$\\bar{X} = \\frac{1}{n}\\sum X_i$</span>"), html);
+        assertTrue(html.contains("<blockquote>\n<p>关系："), html);
+        assertTrue(html.contains("<blockquote>\n<p>引用内说明：</p>\n<table>"), html);
+    }
+
+    @Test
+    void doesNotAlterTablesInsideCodeBlocksOrUnclosedMath() {
+        String md = """
+                ```markdown
+                标题：
+                | A | B |
+                |---|---|
+                | 1 | 2 |
+                ```
+
+                $$
+                x + y
+
+                说明：
+                | C | D |
+                |---|---|
+                | 3 | 4 |
+                """;
+        String html = service.renderToBodyHtml(md);
+
+        assertTrue(html.contains("标题：\n| A | B |\n|---|---|\n| 1 | 2 |"), html);
+        assertTrue(html.contains("<table>"), html);
+        assertTrue(html.contains("<th>C</th>"), html);
+    }
+
+    @Test
+    void requiresTwoTildesForStrikethrough() {
+        String html = service.renderToBodyHtml("例1：X~N(μ,σ²)的联合密度；例2：X~B(1,p)；~~删除~~");
+
+        assertTrue(html.contains("X~N(μ,σ²)的联合密度；例2：X~B(1,p)"), html);
+        assertTrue(html.contains("<del>删除</del>"), html);
+        assertFalse(html.contains("<del>N("), html);
+    }
 }
