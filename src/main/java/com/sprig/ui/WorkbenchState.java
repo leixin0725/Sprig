@@ -34,15 +34,19 @@ final class WorkbenchState {
     private record Window(double width, double height, String workspace) { }
     private record Layout(int version, Snapshot snapshot) { }
     private record SavedDraft(String text, List<SavedReference> refs) { }
-    private record SavedReference(String id, ReferenceTargetType type, String target, String label, String createdAt) {
+    private record SavedReference(String id, ReferenceTargetType type, String target, String label, String createdAt,
+                                  String location, String excerpt, String versionSha256,
+                                  long versionModifiedMillis, long versionSizeBytes) {
         static SavedReference of(ContextReference ref) {
             return new SavedReference(ref.id(), ref.targetType(), ref.targetRef(), ref.displayLabel(),
-                    ref.createdAt().toString());
+                    ref.createdAt().toString(), ref.sourceLocation(), ref.excerpt(), ref.versionSha256(),
+                    ref.versionModifiedMillis(), ref.versionSizeBytes());
         }
 
         ContextReference restore(String nodeId) {
             return new ContextReference(id, nodeId, type, target, label, ReferenceScope.TEMPORARY,
-                    Instant.parse(createdAt));
+                    Instant.parse(createdAt), location, excerpt, versionSha256,
+                    Math.max(0L, versionModifiedMillis), Math.max(0L, versionSizeBytes));
         }
     }
 

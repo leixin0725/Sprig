@@ -493,7 +493,8 @@ public final class WorkbenchScenario {
             var themes = new ThemeManager(ctx.settingsService().getSettings().theme());
             w = new MainWindow(ctx.workspaceService(), ctx.topicTreeService(), ctx.fileService(),
                     ctx.referenceService(), ctx.chatService(), ctx.settingsService(), themes, ctx.modeLabel(),
-                    new WorkbenchState(ctx.workbench()));
+                    new WorkbenchState(ctx.workbench()),
+                    ctx.documentService(), ctx.externalOpenService(), ctx.sourceReferenceService());
             stage = new Stage();
             stage.initStyle(javafx.stage.StageStyle.UNDECORATED);
             Scene scene = new Scene(w.scaledView(), 1080, 690);

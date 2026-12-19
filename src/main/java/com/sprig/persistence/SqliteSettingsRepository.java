@@ -57,10 +57,12 @@ public final class SqliteSettingsRepository implements SettingsRepository {
             }
             try (ResultSet rs = stmt.executeQuery("SELECT * FROM model_profiles ORDER BY rowid")) {
                 while (rs.next()) {
+                    int visionRaw = rs.getInt("vision_capable");
+                    Boolean vision = rs.wasNull() ? null : visionRaw != 0;
                     AppSettings settings = new AppSettings(ModelProviderPreset.fromName(rs.getString("provider")),
                             rs.getString("base_url"), rs.getString("model_id"), rs.getString("api_key"),
                             AppTheme.fromName(values.get(KEY_THEME)), parseInt(values.get(KEY_ZOOM), AppSettings.DEFAULT_ZOOM),
-                            rs.getInt("context_window"));
+                            rs.getInt("context_window"), vision);
                     profiles.add(new Profile(rs.getString("id"), rs.getString("name"), settings));
                 }
             }
@@ -146,10 +148,11 @@ public final class SqliteSettingsRepository implements SettingsRepository {
     private void saveProfile(Connection conn, Profile profile) throws SQLException {
         // REPLACE 会触发外键级联删除，使编辑配置意外清除工作区选择。
         try (PreparedStatement stmt = conn.prepareStatement("""
-                INSERT INTO model_profiles(id,name,provider,base_url,model_id,api_key,context_window)
-                VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                INSERT INTO model_profiles(id,name,provider,base_url,model_id,api_key,context_window,vision_capable)
+                VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                 name=excluded.name, provider=excluded.provider, base_url=excluded.base_url,
-                model_id=excluded.model_id, api_key=excluded.api_key, context_window=excluded.context_window
+                model_id=excluded.model_id, api_key=excluded.api_key, context_window=excluded.context_window,
+                vision_capable=excluded.vision_capable
                 """)) {
             AppSettings settings = profile.settings();
             stmt.setString(1, profile.id());
@@ -159,6 +162,11 @@ public final class SqliteSettingsRepository implements SettingsRepository {
             stmt.setString(5, settings.modelId());
             stmt.setString(6, settings.apiKey());
             stmt.setInt(7, settings.contextWindowOverride());
+            if (settings.visionCapable() == null) {
+                stmt.setNull(8, java.sql.Types.INTEGER);
+            } else {
+                stmt.setInt(8, settings.visionCapable() ? 1 : 0);
+            }
             stmt.executeUpdate();
         }
     }

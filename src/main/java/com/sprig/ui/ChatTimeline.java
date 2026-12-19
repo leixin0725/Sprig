@@ -1,5 +1,6 @@
 package com.sprig.ui;
 
+import com.sprig.application.SourceReferenceService;
 import com.sprig.domain.*;
 import java.util.*;
 import java.util.function.Function;
@@ -13,7 +14,16 @@ final class ChatTimeline {
     ChatTimeline(Function<String, String> markdown) { this.markdown = markdown; }
 
     String html(List<ChatMessage> messages, List<ChatEvent> events, String live, boolean archived) {
+        return html(messages, events, live, archived, List.of());
+    }
+
+    String html(List<ChatMessage> messages, List<ChatEvent> events, String live, boolean archived,
+                List<SourceReferenceService.SourceView> sources) {
         var byMessage = events.stream().collect(Collectors.groupingBy(ChatEvent::messageId));
+        Map<String, List<SourceReferenceService.SourceView>> bySource = sources == null ? Map.of()
+                : sources.stream().filter(source -> source.messageId() != null && !source.messageId().isBlank())
+                        .collect(Collectors.groupingBy(SourceReferenceService.SourceView::messageId,
+                                LinkedHashMap::new, Collectors.toList()));
         StringBuilder out = new StringBuilder();
         ChatMessage previous = null;
         for (ChatMessage m : messages) {
@@ -32,11 +42,43 @@ final class ChatTimeline {
                 out.append("<div class='").append(pending ? "running" : "error").append("'>")
                         .append(status(m)).append("</div>");
             }
+            if (user) appendSources(out, bySource.get(m.id()));
             if (!pending) actions(out, m, previous, archived);
             out.append("</article>");
             previous = m;
         }
         return out.toString();
+    }
+
+    /** 来源条只挂在对应的用户消息下，位于正文与操作之间，不进入助手文本或模型上下文。 */
+    private void appendSources(StringBuilder out, List<SourceReferenceService.SourceView> sources) {
+        if (sources == null || sources.isEmpty()) return;
+        out.append("<section class='sources' aria-label='消息来源'><span class='sources-label'>来源</span>");
+        for (var source : sources) sourceChip(out, source);
+        out.append("</section>");
+    }
+
+    private void sourceChip(StringBuilder out, SourceReferenceService.SourceView source) {
+        String id = escape(source.path() + "\n" + source.formattedLabel());
+        String tip = escape(FilePresentation.sourceTooltip(source));
+        String state = source.stale() ? " stale" : source.missing() ? " missing" : "";
+        boolean blocked = source.missing() || !source.openable();
+        out.append("<span class='source-item").append(state).append("'>");
+        if (blocked) {
+            out.append("<span class='source-chip").append(state).append("' title='").append(tip)
+                    .append("' aria-disabled='true'><span class='source-label'>")
+                    .append(escape(source.formattedLabel())).append("</span>");
+        } else {
+            out.append("<button class='source-chip").append(state).append("' data-action='open-source' data-id='")
+                    .append(id).append("' title='").append(tip).append("'><span class='source-label'>")
+                    .append(escape(source.formattedLabel())).append("</span>");
+        }
+        String badge = FilePresentation.statusBadge(source.status());
+        if (!badge.isEmpty()) out.append("<span class='source-badge'>").append(escape(badge)).append("</span>");
+        out.append(blocked ? "</span>" : "</button>");
+        out.append("<button class='source-copy' data-action='copy-location' data-id='").append(id)
+                .append("' title='复制位置' aria-label='复制位置'>").append(ReadingView.icon("copy")).append("</button>");
+        out.append("</span>");
     }
 
     private void appendBody(StringBuilder out, String text, List<ChatEvent> parts, boolean archived) {

@@ -34,23 +34,13 @@ final class FileTransfer {
 
     static void install(MainWindow w, Pane area, Consumer<WorkspaceFileEntry> reference,
                         Consumer<WorkspaceFileEntry> uploaded) {
-        var hint = new Label();
-        hint.getStyleClass().add("file-hint");
-        hint.setMouseTransparent(true);
-        hint.setManaged(false);
-        hint.setVisible(false);
-        area.getChildren().add(hint);
+        Label hint = hint(area);
         area.addEventFilter(DragEvent.DRAG_OVER, event -> {
             var board = event.getDragboard();
             boolean external = board.hasFiles();
             if (!external && (reference == null || internal(w, board) == null)) return;
             event.acceptTransferModes(TransferMode.COPY);
-            area.pseudoClassStateChanged(OVER, true);
-            hint.setText(reference == null ? "松开上传" : external ? "松开上传并引用" : "松开引用");
-            hint.setVisible(true);
-            if (area.getChildren().getLast() != hint) hint.toFront();
-            hint.autosize();
-            hint.relocate(Math.max(0, (area.getWidth() - hint.getWidth()) / 2), 4);
+            showHint(area, hint, reference == null ? "松开上传" : external ? "松开上传并引用" : "松开引用");
             event.consume();
         });
         area.setOnDragExited(event -> clear(area, hint));
@@ -64,6 +54,44 @@ final class FileTransfer {
             event.setDropCompleted(true);
             event.consume();
         });
+    }
+
+    /** 主页尚未创建工作区：拖入的外部文件先作为待导入附件，发送时随首次导入一起上传。 */
+    static void installAttachments(Pane area, Consumer<List<File>> dropped) {
+        Label hint = hint(area);
+        area.addEventFilter(DragEvent.DRAG_OVER, event -> {
+            if (!event.getDragboard().hasFiles()) return;
+            event.acceptTransferModes(TransferMode.COPY);
+            showHint(area, hint, "松开添加文件");
+            event.consume();
+        });
+        area.setOnDragExited(event -> clear(area, hint));
+        area.addEventFilter(DragEvent.DRAG_DROPPED, event -> {
+            clear(area, hint);
+            if (!event.getDragboard().hasFiles()) return;
+            dropped.accept(List.copyOf(event.getDragboard().getFiles()));
+            event.setDropCompleted(true);
+            event.consume();
+        });
+    }
+
+    private static Label hint(Pane area) {
+        var hint = new Label();
+        hint.getStyleClass().add("file-hint");
+        hint.setMouseTransparent(true);
+        hint.setManaged(false);
+        hint.setVisible(false);
+        area.getChildren().add(hint);
+        return hint;
+    }
+
+    private static void showHint(Pane area, Label hint, String text) {
+        area.pseudoClassStateChanged(OVER, true);
+        hint.setText(text);
+        hint.setVisible(true);
+        if (area.getChildren().getLast() != hint) hint.toFront();
+        hint.autosize();
+        hint.relocate(Math.max(0, (area.getWidth() - hint.getWidth()) / 2), 4);
     }
 
     private static WorkspaceFileEntry internal(MainWindow w, Dragboard board) {
@@ -84,15 +112,32 @@ final class FileTransfer {
 
     static List<File> chooseFiles(MainWindow w) {
         var chooser = new FileChooser();
-        chooser.setTitle("上传文本文件");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("UTF-8 文本文件",
-                WorkspaceFileService.SUPPORTED_EXTENSIONS.stream().map(ext -> "*" + ext).toList()));
+        chooser.setTitle("上传文件");
+        var filters = extensionFilters();
+        chooser.getExtensionFilters().setAll(filters);
+        chooser.setSelectedExtensionFilter(filters.getFirst());
         var files = chooser.showOpenMultipleDialog(w.getScene().getWindow());
         return files == null ? List.of() : files;
     }
 
+    /** 默认过滤器覆盖全部可管理文件（文本与常用文档），宏启用扩展不在其中。 */
+    static List<FileChooser.ExtensionFilter> extensionFilters() {
+        return List.of(
+                new FileChooser.ExtensionFilter("支持的文件（文本与常用文档）",
+                        patterns(WorkspaceFileService.MANAGEABLE_EXTENSIONS)),
+                new FileChooser.ExtensionFilter("文本文件",
+                        patterns(WorkspaceFileService.SUPPORTED_EXTENSIONS)),
+                new FileChooser.ExtensionFilter("常用文档",
+                        patterns(WorkspaceFileService.DOCUMENT_EXTENSIONS)));
+    }
+
+    private static List<String> patterns(List<String> extensions) {
+        return extensions.stream().map(extension -> "*" + extension).toList();
+    }
+
     static void upload(MainWindow w, List<File> files, Consumer<WorkspaceFileEntry> done) {
         String ws = w.workspace();
+        if (ws == null) return;
         List<String> errors = new ArrayList<>();
         w.tasks.run(() -> {
             List<WorkspaceFileEntry> imported = new ArrayList<>();

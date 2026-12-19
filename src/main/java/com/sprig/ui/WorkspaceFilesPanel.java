@@ -37,7 +37,7 @@ public final class WorkspaceFilesPanel extends BorderPane {
         list.setCellFactory(view -> new FileCell());
         list.setOnKeyPressed(event -> {
             var selected = list.getSelectionModel().getSelectedItem();
-            if (event.getCode() == KeyCode.ENTER && selected != null) w.openFile(selected.relativePath(), true);
+            if (event.getCode() == KeyCode.ENTER && selected != null) w.openPath(selected.relativePath(), true);
         });
         Hyperlink empty = new Hyperlink("拖入文件或点击上传");
         empty.setOnAction(e -> upload());
@@ -86,9 +86,10 @@ public final class WorkspaceFilesPanel extends BorderPane {
         FileCell() {
             prefWidthProperty().bind(list.widthProperty().subtract(20));
             setOnMouseClicked(event -> {
-                if (event.getButton() == MouseButton.PRIMARY && getItem() != null && event.isStillSincePress()) {
-                    w.openFile(getItem().relativePath(), event.getClickCount() > 1);
-                }
+                if (event.getButton() != MouseButton.PRIMARY || getItem() == null || !event.isStillSincePress()) return;
+                String path = getItem().relativePath();
+                if (FilePresentation.text(path)) w.openPath(path, event.getClickCount() > 1);
+                else if (event.getClickCount() == 1) w.openPath(path, true);
             });
             FileTransfer.source(w, this, this::getItem);
         }
@@ -102,18 +103,36 @@ public final class WorkspaceFilesPanel extends BorderPane {
             setText(null);
             if (empty || file == null) return;
             setText(counts.getOrDefault(file.name(), 0) > 1 ? file.relativePath().substring(6) : file.name());
-            setTooltip(new Tooltip(file.relativePath()));
-            setGraphic(Icons.glyph("file-text"));
+            setTooltip(new Tooltip(FilePresentation.tooltip(file)));
+            setGraphic(Icons.glyph(file.cognitionFile() ? "brain" : FilePresentation.icon(file.relativePath())));
             setContextMenu(fileMenu(file, false));
         }
     }
 
     ContextMenu fileMenu(WorkspaceFileEntry file, boolean source) {
         String path = file.relativePath();
-        var menu = new ContextMenu(Workbench.item("打开", () -> w.openFile(path, true)),
-                Workbench.item("在侧边打开", () -> w.bench.open(w.file(path), true, true)));
-        if (source) return menu;
-        menu.getItems().add(Workbench.item("编辑", () -> w.editFile(path)));
+        var menu = new ContextMenu();
+        if (source) {
+            menu.getItems().addAll(
+                    Workbench.item("打开（默认应用）", () -> w.openExternal(path)),
+                    Workbench.item("复制路径", () -> MainWindow.copyText(path)),
+                    Workbench.item("复制位置", () -> MainWindow.copyText(w.absoluteFilePath(path))));
+            return menu;
+        }
+        if (file.editableText()) {
+            menu.getItems().addAll(
+                    Workbench.item("打开", () -> w.openPath(path, true)),
+                    Workbench.item("在侧边打开", () -> w.bench.open(w.file(path), true, true)),
+                    Workbench.item("编辑", () -> w.editFile(path)),
+                    Workbench.item("打开（默认应用）", () -> w.openExternal(path)),
+                    Workbench.item("复制路径", () -> MainWindow.copyText(path)),
+                    Workbench.item("复制位置", () -> MainWindow.copyText(w.absoluteFilePath(path))));
+        } else {
+            menu.getItems().addAll(
+                    Workbench.item("打开（默认应用）", () -> w.openExternal(path)),
+                    Workbench.item("复制路径", () -> MainWindow.copyText(path)),
+                    Workbench.item("复制位置", () -> MainWindow.copyText(w.absoluteFilePath(path))));
+        }
         if (!file.cognitionFile()) {
             MenuItem remove = Workbench.item("删除文件", () -> delete(path));
             remove.getStyleClass().add("danger");
@@ -124,7 +143,7 @@ public final class WorkspaceFilesPanel extends BorderPane {
     }
 
     private void rename(WorkspaceFileEntry file) {
-        w.prompt("重命名文件", file.name()).ifPresent(name -> {
+        w.dialogs.prompt("重命名文件", file.name()).ifPresent(name -> {
             if (name.isBlank() || name.contains("/") || name.contains("\\") || name.contains(":")) {
                 w.tasks.error(new IllegalArgumentException("请输入不含路径的文件名"));
                 return;
@@ -194,7 +213,7 @@ public final class WorkspaceFilesPanel extends BorderPane {
         if (!confirm("永久删除此文件？", path) || !canDelete.test(path)) return;
         String ws = workspace;
         mutate(ws, () -> {
-            files.deleteTextFile(ws, path);
+            files.deleteManagedFile(ws, path);
             return path;
         }, removed -> w.bench.close(w.file(removed)));
     }

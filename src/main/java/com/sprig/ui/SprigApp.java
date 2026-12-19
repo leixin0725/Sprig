@@ -37,7 +37,8 @@ public final class SprigApp extends Application {
                 ctx.chatService(),
                 ctx.settingsService(),
                 themeManager,
-                ctx.modeLabel(), state);
+                ctx.modeLabel(), state,
+                ctx.documentService(), ctx.externalOpenService(), ctx.sourceReferenceService());
         stage.initStyle(javafx.stage.StageStyle.UNDECORATED);
         Scene scene = new Scene(root.scaledView());
         root.installWindowBar(stage, scene);

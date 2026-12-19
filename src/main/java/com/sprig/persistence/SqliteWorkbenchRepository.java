@@ -189,6 +189,10 @@ public final class SqliteWorkbenchRepository implements WorkbenchRepository {
                 UPDATE OR REPLACE message_files SET path=? WHERE path=? AND message_id IN
                 (SELECT m.id FROM chat_messages m JOIN nodes n ON n.id=m.node_id WHERE n.workspace_id=?)
                 """, to, from, ws);
+        update(c, """
+                UPDATE OR REPLACE message_file_metadata SET path=? WHERE path=? AND message_id IN
+                (SELECT m.id FROM chat_messages m JOIN nodes n ON n.id=m.node_id WHERE n.workspace_id=?)
+                """, to, from, ws);
     }
 
     private void update(Connection c, String sql, String... values) throws SQLException {

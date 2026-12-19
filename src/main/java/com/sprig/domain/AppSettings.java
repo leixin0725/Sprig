@@ -12,7 +12,8 @@ public record AppSettings(
         String apiKey,
         AppTheme theme,
         int zoomPercent,
-        int contextWindowOverride
+        int contextWindowOverride,
+        Boolean visionCapable
 ) {
 
     public static final int DEFAULT_ZOOM = 100;
@@ -23,7 +24,12 @@ public record AppSettings(
 
     public AppSettings(ModelProviderPreset provider, String baseUrl, String modelId, String apiKey,
                        AppTheme theme, int zoomPercent) {
-        this(provider, baseUrl, modelId, apiKey, theme, zoomPercent, 0);
+        this(provider, baseUrl, modelId, apiKey, theme, zoomPercent, 0, null);
+    }
+
+    public AppSettings(ModelProviderPreset provider, String baseUrl, String modelId, String apiKey,
+                       AppTheme theme, int zoomPercent, int contextWindowOverride) {
+        this(provider, baseUrl, modelId, apiKey, theme, zoomPercent, contextWindowOverride, null);
     }
 
     public AppSettings {
@@ -106,6 +112,34 @@ public record AppSettings(
 
     public AppSettings withTheme(AppTheme nextTheme) {
         return new AppSettings(provider, baseUrl, modelId, apiKey, Objects.requireNonNull(nextTheme),
-                zoomPercent, contextWindowOverride);
+                zoomPercent, contextWindowOverride, visionCapable);
+    }
+
+    /**
+     * 本轮配置是否允许发送图片：显式开关优先；自动判断只覆盖常见视觉模型名称，未知模型保守视为不支持。
+     */
+    public boolean supportsVision() {
+        if (visionCapable != null) {
+            return visionCapable;
+        }
+        String model = effectiveModelId().toLowerCase(java.util.Locale.ROOT);
+        if (model.isBlank()) {
+            return false;
+        }
+        return switch (provider) {
+            case DEEPSEEK -> false;
+            case OPENAI -> model.startsWith("gpt-4o") || model.startsWith("gpt-4.1") || model.startsWith("gpt-5")
+                    || model.startsWith("o1") || model.startsWith("o3") || model.startsWith("o4")
+                    || model.startsWith("chatgpt-4o");
+            case QWEN -> model.contains("vl") || model.contains("omni") || model.contains("qvq");
+            case CUSTOM -> model.contains("vision") || model.contains("gpt-4o") || model.contains("gpt-4.1")
+                    || model.contains("gpt-5") || model.contains("omni") || model.contains("gemini")
+                    || model.contains("claude") || model.contains("-vl") || model.contains("vl-")
+                    || model.contains("qvq");
+        };
+    }
+
+    public AppSettings withVision(Boolean next) {
+        return new AppSettings(provider, baseUrl, modelId, apiKey, theme, zoomPercent, contextWindowOverride, next);
     }
 }

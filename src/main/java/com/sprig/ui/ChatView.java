@@ -1,6 +1,8 @@
 package com.sprig.ui;
 
 import com.sprig.application.ChatStreamListener;
+import com.sprig.application.SourceReferenceService;
+import com.sprig.application.VisualAccessRequest;
 import com.sprig.domain.*;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
@@ -13,6 +15,11 @@ import javafx.scene.layout.*;
 import javafx.util.Duration;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** 标签只订阅所属节点；请求和未发送内容的生命周期均独立于标签。 */
@@ -37,6 +44,8 @@ final class ChatView extends BorderPane implements Workbench.Page {
     private final NodeFilesPopover summary;
     private boolean disposed, refreshing, dirty, forceBottom;
     private final Set<String> deciding = new HashSet<>();
+    private final Set<CompletableFuture<Boolean>> visualDecisions = ConcurrentHashMap.newKeySet();
+    private final Map<CompletableFuture<Boolean>, Alert> visualAlerts = new ConcurrentHashMap<>();
 
     ChatView(MainWindow w, ContentKey key, WorkbenchState.Draft draft) {
         this.w = w;
@@ -67,6 +76,13 @@ final class ChatView extends BorderPane implements Workbench.Page {
     @Override public void dispose() {
         summary.hide();
         disposed = true;
+        for (var decision : visualDecisions) decision.complete(false);
+        visualDecisions.clear();
+        for (var alert : visualAlerts.values()) {
+            if (Platform.isFxApplicationThread()) alert.close();
+            else Platform.runLater(alert::close);
+        }
+        visualAlerts.clear();
         frame.stop();
         unsubscribe.run();
         unsubscribeUsage.run();
@@ -110,7 +126,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
         HBox.setHgrow(path, Priority.ALWAYS);
         path.setMaxWidth(Double.MAX_VALUE);
         path.setMinWidth(0);
-        Button branch = Icons.button("git-branch-plus", "创建子话题", () -> w.createChild(topic));
+        Button branch = Icons.button("git-branch-plus", "创建子话题", () -> w.dialogs.createChild(topic));
         branch.setDisable(topic.archived());
         HBox header = new HBox(3, path, status, branch, inspect, summary.button);
         header.setAlignment(Pos.CENTER_LEFT);
@@ -138,12 +154,20 @@ final class ChatView extends BorderPane implements Workbench.Page {
             var history = w.chat.loadMessages(key.id());
             var calls = w.chat.events(key.id());
             boolean busy = w.chat.isNodeBusy(key.id());
-            String html = timeline.html(history, calls, w.chat.liveText(key.id()), archived);
+            var sources = w.sourceReferences == null ? List.<SourceReferenceService.SourceView>of()
+                    : w.sourceReferences.messageSources(key.workspace(), key.id());
+            String html = timeline.html(history, calls, w.chat.liveText(key.id()), archived, sources);
             return new Content(history, calls, html, busy);
         }, this::display, error -> {
             refreshing = false;
             if (!disposed) w.tasks.error(error);
         });
+    }
+
+    /** 文件新增/更改/移动后重读消息来源快照与当前文件状态，再重绘时间线。 */
+    void refreshSourceState() {
+        refresh();
+        composer.refreshSourceState();
     }
 
     private void display(Content content) {
@@ -174,7 +198,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
         var refs = List.copyOf(draft.refs);
         composer.pending(true);
         w.bench.pin(key);
-        w.tasks.run(() -> w.chat.sendMessage(key.workspace(), key.id(), text, refs, ChatStreamListener.NONE, settings), id -> {
+        w.tasks.run(() -> w.chat.sendMessage(key.workspace(), key.id(), text, refs, requestListener(), settings), id -> {
             finished.run();
             if (!disposed) w.track(key);
             draft.refs.removeAll(refs);
@@ -204,8 +228,23 @@ final class ChatView extends BorderPane implements Workbench.Page {
         if (!node.id().equals(key.id())) composer.add(ReferenceTargetType.NODE, node.id(), node.title(), false);
     }
 
+    Composer composer() {
+        return composer;
+    }
+
     private void action(String action, String id) {
         if (disposed) return;
+        if (action.equals("open-source")) {
+            String path = sourceIdParts(id)[0];
+            if (!path.isBlank()) w.openExternal(path);
+            return;
+        }
+        if (action.equals("copy-location")) {
+            String[] parts = sourceIdParts(id);
+            String text = parts[1].isBlank() ? parts[0] : parts[1];
+            if (!text.isBlank()) MainWindow.copyText(text);
+            return;
+        }
         ChatMessage msg = messages.stream().filter(m -> m.id().equals(id)).findFirst().orElse(null);
         if (action.equals("copy") && msg != null) {
             ClipboardContent clipboard = new ClipboardContent();
@@ -220,7 +259,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
                 w.bench.pin(key);
                 AppSettings settings = w.settingsService.effective(key.workspace());
                 w.tasks.run(() -> w.chat.retryRequest(key.workspace(), key.id(), msg.requestId(),
-                        ChatStreamListener.NONE, settings), ignored -> {
+                        requestListener(), settings), ignored -> {
                     if (!disposed) { w.track(key); refresh(); }
                 });
             }
@@ -230,13 +269,92 @@ final class ChatView extends BorderPane implements Workbench.Page {
         switch (action) {
             case "quote" -> composer.add(ReferenceTargetType.MESSAGE, id,
                     msg.content().lines().findFirst().orElse("消息引用"), false);
-            case "branch" -> w.branchDialog("从此消息建枝", "消息分支", (title, side) ->
-                    w.branch(key.workspace(), key, side, () -> new MainWindow.Created(
+            case "branch" -> w.dialogs.branchDialog("从此消息建枝", "消息分支", (title, side) ->
+                    w.dialogs.branch(key.workspace(), key, side, () -> new MainWindow.Created(
                             w.topics.branchFromMessage(key.workspace(), key.id(), id, title), null)));
             case "edit" -> {
                 if (msg.role() == MessageRole.USER) reader.edit(id, msg.content(), text -> edit(id, text));
             }
             case "regenerate" -> regenerate(id);
+        }
+    }
+
+    private static String[] sourceIdParts(String id) {
+        if (id == null) return new String[]{"", ""};
+        int split = id.indexOf('\n');
+        return split < 0 ? new String[]{id, ""} : new String[]{id.substring(0, split), id.substring(split + 1)};
+    }
+
+    /** 状态仍由 chat subscription 驱动；该监听器只承接视觉识别前的人工许可。 */
+    ChatStreamListener requestListener() {
+        return new ChatStreamListener() {
+            @Override public void onDelta(String workspaceId, String nodeId, String requestId, String delta) { }
+
+            @Override public void onTerminal(String workspaceId, String nodeId, String requestId,
+                                             RequestStatus status, String finalText, String errorMessage) { }
+
+            @Override public void onPersistenceFailure(String workspaceId, String nodeId, String requestId,
+                                                       Throwable error) { }
+
+            @Override public boolean onVisualPermission(VisualAccessRequest request) {
+                return askVisualPermission(request);
+            }
+        };
+    }
+
+    /** 模型线程等待许可；超时、中断、视图销毁或主窗口关闭都按不发送处理，不取消整个请求。 */
+    private boolean askVisualPermission(VisualAccessRequest request) {
+        if (request == null || disposed) return false;
+        CompletableFuture<Boolean> decision = new CompletableFuture<>();
+        visualDecisions.add(decision);
+        Platform.runLater(() -> showVisualPermission(request, decision));
+        try {
+            return Boolean.TRUE.equals(decision.get(VisualPermissionPrompt.TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (TimeoutException | ExecutionException ex) {
+            return false;
+        } finally {
+            visualDecisions.remove(decision);
+            Alert alert = visualAlerts.remove(decision);
+            if (alert != null) {
+                if (Platform.isFxApplicationThread()) alert.close();
+                else Platform.runLater(alert::close);
+            }
+            if (!decision.isDone()) decision.complete(false);
+        }
+    }
+
+    private void showVisualPermission(VisualAccessRequest request, CompletableFuture<Boolean> decision) {
+        if (disposed || decision.isDone()) {
+            decision.complete(false);
+            return;
+        }
+        var window = w.getScene() == null ? null : w.getScene().getWindow();
+        if (window == null || !window.isShowing()) {
+            decision.complete(false);
+            return;
+        }
+        Alert alert;
+        try {
+            alert = VisualPermissionPrompt.build(request, w.themeManager);
+            alert.initOwner(window);
+        } catch (RuntimeException ex) {
+            decision.complete(false);
+            return;
+        }
+        visualAlerts.put(decision, alert);
+        if (disposed || decision.isDone()) {
+            visualAlerts.remove(decision);
+            decision.complete(false);
+            return;
+        }
+        try {
+            var result = alert.showAndWait();
+            decision.complete(result.isPresent() && result.get() == ButtonType.OK);
+        } catch (RuntimeException ex) {
+            decision.complete(false);
         }
     }
 
@@ -253,12 +371,12 @@ final class ChatView extends BorderPane implements Workbench.Page {
         w.themeManager.styleDialog(dialog);
         if (dialog.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
         String name = title.getText(), reason = intent.getText();
-        w.branch(key.workspace(), key, side.isSelected(), () -> new MainWindow.Created(
+        w.dialogs.branch(key.workspace(), key, side.isSelected(), () -> new MainWindow.Created(
                 w.topics.forkFromUserMessage(key.workspace(), key.id(), id, name, reason), text));
     }
 
     private void regenerate(String id) {
-        w.branch(key.workspace(), key, false, () -> {
+        w.dialogs.branch(key.workspace(), key, false, () -> {
             var result = w.topics.regenerate(key.workspace(), key.id(), id, "重新生成");
             return new MainWindow.Created(result.node(), result.prompt());
         });

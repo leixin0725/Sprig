@@ -28,7 +28,7 @@ final class WorkspaceKeys {
             case BACK_SLASH -> bench.split(layout.active.selected, RIGHT);
             case F -> {
                 var page = bench.current();
-                if (page != null) w.prompt("在当前内容中查找", "").ifPresent(page::find);
+                if (page != null) w.dialogs.prompt("在当前内容中查找", "").ifPresent(page::find);
             }
             default -> {
                 int index = key.getCode() - KeyCode.DIGIT1.getCode();
@@ -80,9 +80,11 @@ final class WorkspaceKeys {
         dialog.getDialogPane().setContent(new VBox(6, query, list));
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
         dialog.setOnShown(e -> query.requestFocus());
-        if (dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
-            w.bench.open(list.getSelectionModel().getSelectedItem(), true, false);
-        }
+        if (dialog.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+        ContentKey selected = list.getSelectionModel().getSelectedItem();
+        if (selected == null) return;
+        if (selected.file()) w.openPath(selected.id(), true);
+        else w.bench.open(selected, true, false);
     }
 
     private static String path(MainWindow w, String id) {

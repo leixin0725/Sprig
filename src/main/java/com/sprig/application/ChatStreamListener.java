@@ -34,6 +34,13 @@ public interface ChatStreamListener {
     default void onToolCall(String workspaceId, String nodeId, String requestId, ToolCallSummary summary) {
     }
 
+    /**
+     * 视觉识别前的人工许可。实现可在后台线程等待界面结果；默认拒绝，确保不自动外发图片。
+     */
+    default boolean onVisualPermission(VisualAccessRequest request) {
+        return false;
+    }
+
     void onTerminal(String workspaceId, String nodeId, String requestId, RequestStatus status, String finalText, String errorMessage);
 
     default void onTerminalDetails(

@@ -26,6 +26,11 @@
         <slf4j.version>2.0.16</slf4j.version>
         <junit.version>5.11.4</junit.version>
         <jna.version>5.17.0</jna.version>
+        <pdfbox.version>3.0.8</pdfbox.version>
+        <poi.version>5.5.1</poi.version>
+        <odfdom.version>0.13.0</odfdom.version>
+        <twelvemonkeys.version>3.15.3</twelvemonkeys.version>
+        <log4j.version>2.24.3</log4j.version>
     </properties>
 
     <!-- 依赖仓库：显式声明阿里云镜像，避免依赖开发者本机的 ~/.m2/settings.xml，
@@ -116,6 +121,39 @@
             <groupId>org.commonmark</groupId>
             <artifactId>commonmark-ext-task-list-items</artifactId>
             <version>${commonmark.version}</version>
+        </dependency>
+
+        <!-- 常用文件：PDF、Office、ODF 与 WebP 读取；均为进程内库，不引入 Office/Python 运行时 -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>${pdfbox.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>${poi.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-scratchpad</artifactId>
+            <version>${poi.version}</version>
+        </dependency>
+        <!-- POI 使用 Log4j2 API；桥接回已有 SLF4J Simple，避免第二套日志实现 -->
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-to-slf4j</artifactId>
+            <version>${log4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.odftoolkit</groupId>
+            <artifactId>odfdom-java</artifactId>
+            <version>${odfdom.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.twelvemonkeys.imageio</groupId>
+            <artifactId>imageio-webp</artifactId>
+            <version>${twelvemonkeys.version}</version>
         </dependency>
 
         <!-- 本地持久化 -->

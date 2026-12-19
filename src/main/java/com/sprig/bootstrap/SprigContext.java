@@ -1,7 +1,11 @@
 package com.sprig.bootstrap;
 
 import com.sprig.application.ChatService;
+import com.sprig.application.DocumentEngine;
+import com.sprig.application.DocumentService;
+import com.sprig.application.ExternalOpenService;
 import com.sprig.application.WorkbenchRepository;
+import com.sprig.application.SourceReferenceService;
 import com.sprig.persistence.SqliteWorkbenchRepository;
 import com.sprig.application.ContextAssemblyService;
 import com.sprig.application.MessageRepository;
@@ -19,6 +23,7 @@ import com.sprig.application.WorkspaceService;
 import com.sprig.application.WorkspaceStorage;
 import com.sprig.model.FakeModelClient;
 import com.sprig.model.LangChain4jModelClient;
+import com.sprig.document.LibraryDocumentEngine;
 import com.sprig.persistence.DatabaseManager;
 import com.sprig.persistence.NioWorkspaceStorage;
 import com.sprig.persistence.SqliteMessageRepository;
@@ -43,6 +48,9 @@ public final class SprigContext implements AutoCloseable {
     private final ReferenceService referenceService;
     private final ChatService chatService;
     private final SettingsService settingsService;
+    private final DocumentService documentService;
+    private final ExternalOpenService externalOpenService;
+    private final SourceReferenceService sourceReferenceService;
     private final WorkbenchRepository workbench;
     private final String modeLabel;
 
@@ -56,6 +64,9 @@ public final class SprigContext implements AutoCloseable {
             ReferenceService referenceService,
             ChatService chatService,
             SettingsService settingsService,
+            DocumentService documentService,
+            ExternalOpenService externalOpenService,
+            SourceReferenceService sourceReferenceService,
             WorkbenchRepository workbench, String modeLabel) {
         this.workbench = workbench;
         this.workspaceService = Objects.requireNonNull(workspaceService);
@@ -65,6 +76,9 @@ public final class SprigContext implements AutoCloseable {
         this.referenceService = Objects.requireNonNull(referenceService);
         this.chatService = Objects.requireNonNull(chatService);
         this.settingsService = Objects.requireNonNull(settingsService);
+        this.documentService = Objects.requireNonNull(documentService);
+        this.externalOpenService = Objects.requireNonNull(externalOpenService);
+        this.sourceReferenceService = Objects.requireNonNull(sourceReferenceService);
         this.modeLabel = modeLabel;
     }
 
@@ -96,12 +110,18 @@ public final class SprigContext implements AutoCloseable {
         msgRepo.recoverInterruptedRequests();
 
         WorkspaceStorage storage = new NioWorkspaceStorage(dataDir);
-        WorkspaceService workspaceService = new WorkspaceService(wsRepo, nodeRepo, storage);
         WorkspaceFileService fileService = new WorkspaceFileService(wsRepo, nodeRepo, storage);
-        WorkspaceSearchService searchService = new WorkspaceSearchService(db, nodeRepo, fileService);
+        DocumentEngine documentEngine = new LibraryDocumentEngine();
+        DocumentService documentService = new DocumentService(documentEngine, fileService);
+        fileService.attachDocumentService(documentService);
+        WorkspaceService workspaceService = new WorkspaceService(wsRepo, nodeRepo, storage, documentService);
+        ExternalOpenService externalOpenService = new ExternalOpenService(fileService);
+        SourceReferenceService sourceReferenceService = new SourceReferenceService(msgRepo, documentService, fileService);
+        WorkspaceSearchService searchService = new WorkspaceSearchService(db, nodeRepo, fileService, documentService);
         ReferenceService referenceService = new ReferenceService(refRepo, nodeRepo, msgRepo);
         ContextAssemblyService contextAssemblyService = new ContextAssemblyService(nodeRepo, refRepo, fileService, msgRepo);
-        AgentToolRegistry toolRegistry = new AgentToolRegistry(fileService, searchService, nodeRepo, msgRepo);
+        AgentToolRegistry toolRegistry = new AgentToolRegistry(fileService, searchService, nodeRepo, msgRepo,
+                documentService);
 
         ChatService chatService = new ChatService(msgRepo, wsRepo, modelClient, toolRegistry, contextAssemblyService,
                 new com.sprig.persistence.SqliteUsageRepository(db), settingsService);
@@ -114,6 +134,9 @@ public final class SprigContext implements AutoCloseable {
                 referenceService,
                 chatService,
                 settingsService,
+                documentService,
+                externalOpenService,
+                sourceReferenceService,
                 new SqliteWorkbenchRepository(db), modeLabel);
     }
 
@@ -143,6 +166,18 @@ public final class SprigContext implements AutoCloseable {
 
     public SettingsService settingsService() {
         return settingsService;
+    }
+
+    public DocumentService documentService() {
+        return documentService;
+    }
+
+    public ExternalOpenService externalOpenService() {
+        return externalOpenService;
+    }
+
+    public SourceReferenceService sourceReferenceService() {
+        return sourceReferenceService;
     }
 
     public String modeLabel() {

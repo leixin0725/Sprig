@@ -148,8 +148,11 @@ public final class DatabaseManager {
                       AND NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'ui.zoom_percent.v2')
                     """);
             ensureForkKind(stmt);
+            ensureSourceColumns(stmt);
+            ensureModelVisionColumn(stmt);
             createChatEvents(stmt);
             createModelUsage(stmt);
+            createMessageFileMetadata(stmt);
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_nodes_workspace ON nodes(workspace_id);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_messages_node_seq ON chat_messages(node_id, seq);");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_requests_node_status ON chat_requests(node_id, status);");
@@ -194,6 +197,59 @@ public final class DatabaseManager {
             }
         }
         stmt.execute("ALTER TABLE nodes ADD COLUMN fork_kind TEXT");
+    }
+
+    /** 固定文件引用保存来源定位、短摘录与版本快照；旧库按列补齐。 */
+    private static void ensureSourceColumns(Statement stmt) throws SQLException {
+        java.util.Set<String> columns = new java.util.HashSet<>();
+        try (var rows = stmt.executeQuery("PRAGMA table_info(node_references)")) {
+            while (rows.next()) {
+                columns.add(rows.getString("name"));
+            }
+        }
+        if (!columns.contains("source_location")) {
+            stmt.execute("ALTER TABLE node_references ADD COLUMN source_location TEXT NOT NULL DEFAULT ''");
+        }
+        if (!columns.contains("excerpt")) {
+            stmt.execute("ALTER TABLE node_references ADD COLUMN excerpt TEXT NOT NULL DEFAULT ''");
+        }
+        if (!columns.contains("version_sha256")) {
+            stmt.execute("ALTER TABLE node_references ADD COLUMN version_sha256 TEXT NOT NULL DEFAULT ''");
+        }
+        if (!columns.contains("version_modified_ms")) {
+            stmt.execute("ALTER TABLE node_references ADD COLUMN version_modified_ms INTEGER NOT NULL DEFAULT 0");
+        }
+        if (!columns.contains("version_size_bytes")) {
+            stmt.execute("ALTER TABLE node_references ADD COLUMN version_size_bytes INTEGER NOT NULL DEFAULT 0");
+        }
+    }
+
+    /** 模型配置可显式声明是否支持图片输入；NULL 表示按模型名自动判断。 */
+    private static void ensureModelVisionColumn(Statement stmt) throws SQLException {
+        try (var columns = stmt.executeQuery("PRAGMA table_info(model_profiles)")) {
+            while (columns.next()) {
+                if ("vision_capable".equals(columns.getString("name"))) {
+                    return;
+                }
+            }
+        }
+        stmt.execute("ALTER TABLE model_profiles ADD COLUMN vision_capable INTEGER");
+    }
+
+    /** 消息来源快照独立于 message_files，继续保留旧消息的纯路径兼容。 */
+    private static void createMessageFileMetadata(Statement stmt) throws SQLException {
+        stmt.execute("""
+                CREATE TABLE IF NOT EXISTS message_file_metadata (
+                    message_id TEXT NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL,
+                    source_location TEXT NOT NULL DEFAULT '',
+                    excerpt TEXT NOT NULL DEFAULT '',
+                    version_sha256 TEXT NOT NULL DEFAULT '',
+                    version_modified_ms INTEGER NOT NULL DEFAULT 0,
+                    version_size_bytes INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(message_id, path)
+                )
+                """);
     }
 
     private static void createChatEvents(Statement stmt) throws SQLException {

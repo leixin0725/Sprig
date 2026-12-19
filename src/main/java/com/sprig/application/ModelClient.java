@@ -47,13 +47,19 @@ public interface ModelClient {
             List<ChatMessage> history,
             ToolExecutorPort toolExecutor,
             int referenceChars,
-            AppSettings settings
+            AppSettings settings,
+            VisualAccessBroker visualAccess
     ) {
         public ChatTurnRequest(String workspaceId, String nodeId, String systemPrompt,
                                List<ChatMessage> history, ToolExecutorPort toolExecutor) {
-            this(workspaceId, nodeId, systemPrompt, history, toolExecutor, 0, null);
+            this(workspaceId, nodeId, systemPrompt, history, toolExecutor, 0, null, VisualAccessBroker.DENY);
         }
 
+        public ChatTurnRequest(String workspaceId, String nodeId, String systemPrompt,
+                               List<ChatMessage> history, ToolExecutorPort toolExecutor,
+                               int referenceChars, AppSettings settings) {
+            this(workspaceId, nodeId, systemPrompt, history, toolExecutor, referenceChars, settings, VisualAccessBroker.DENY);
+        }
     }
 
     @FunctionalInterface

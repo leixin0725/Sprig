@@ -35,6 +35,30 @@ import java.util.function.IntConsumer;
  */
 public final class SettingsDialog extends Dialog<ModelCatalog> {
 
+    /** 视觉能力开关：自动按模型名判断，或由用户显式覆盖。 */
+    enum VisionOption {
+        AUTO("自动判断（按模型名）", null),
+        SUPPORTED("支持图片输入", Boolean.TRUE),
+        UNSUPPORTED("不支持图片输入", Boolean.FALSE);
+
+        private final String label;
+        private final Boolean value;
+
+        VisionOption(String label, Boolean value) {
+            this.label = label;
+            this.value = value;
+        }
+
+        Boolean value() { return value; }
+
+        static VisionOption from(Boolean value) {
+            if (value == null) return AUTO;
+            return value ? SUPPORTED : UNSUPPORTED;
+        }
+
+        @Override public String toString() { return label; }
+    }
+
     private final ComboBox<ModelProviderPreset> cmbProvider = new ComboBox<>();
     private final TextField txtBaseUrl = new TextField();
     private final TextField txtModelId = new TextField();
@@ -45,6 +69,7 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
     private final Label lblKeyHint = new Label();
     private final ComboBox<AppTheme> cmbTheme = new ComboBox<>();
     private final ComboBox<Integer> cmbZoom = new ComboBox<>();
+    private final ComboBox<VisionOption> cmbVision = new ComboBox<>();
     private final ThemeManager themeManager;
 
     private final ModelCatalog original;
@@ -167,6 +192,14 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
         cmbZoom.setValue(current.zoomPercent());
         cmbZoom.setMaxWidth(Double.MAX_VALUE);
 
+        cmbVision.getItems().setAll(VisionOption.values());
+        cmbVision.setConverter(new StringConverter<>() {
+            @Override public String toString(VisionOption option) { return option == null ? "" : option.toString(); }
+            @Override public VisionOption fromString(String value) { return null; }
+        });
+        cmbVision.setValue(VisionOption.from(current.visionCapable()));
+        cmbVision.setMaxWidth(Double.MAX_VALUE);
+
         initGrid(keyRow);
     }
 
@@ -185,19 +218,24 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
         grid.add(txtModelId, 1, 3);
         grid.add(new Label("上下文窗口:"), 0, 4);
         grid.add(txtWindow, 1, 4);
-        grid.add(new Label("API Key:"), 0, 5);
-        grid.add(keyRow, 1, 5);
-        grid.add(lblKeyHint, 1, 6);
-        grid.add(new Label("界面主题:"), 0, 7);
-        grid.add(cmbTheme, 1, 7);
-        grid.add(new Label("全局缩放:"), 0, 8);
-        grid.add(cmbZoom, 1, 8);
+        VBox visionBox = visionRow();
+        visionBox.setMaxWidth(Double.MAX_VALUE);
+        grid.add(new Label("视觉识别:"), 0, 5);
+        grid.add(visionBox, 1, 5);
+        grid.add(new Label("API Key:"), 0, 6);
+        grid.add(keyRow, 1, 6);
+        grid.add(lblKeyHint, 1, 7);
+        grid.add(new Label("界面主题:"), 0, 8);
+        grid.add(cmbTheme, 1, 8);
+        grid.add(new Label("全局缩放:"), 0, 9);
+        grid.add(cmbZoom, 1, 9);
 
         GridPane.setHgrow(cmbProvider, Priority.ALWAYS);
         GridPane.setHgrow(txtBaseUrl, Priority.ALWAYS);
         GridPane.setHgrow(txtModelId, Priority.ALWAYS);
         GridPane.setHgrow(keyRow, Priority.ALWAYS);
         GridPane.setHgrow(cmbTheme, Priority.ALWAYS);
+        GridPane.setHgrow(visionBox, Priority.ALWAYS);
 
         choices.setMaxWidth(Double.MAX_VALUE);
         choices.setMinWidth(100);
@@ -207,6 +245,13 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
         grid.add(new Label("显示名:"), 0, 0);
         grid.add(name, 1, 0);
         getDialogPane().setContent(new VBox(actions, grid));
+    }
+
+    private VBox visionRow() {
+        Label hint = new Label("仅影响按需图片识别，不会自动发送图片");
+        hint.getStyleClass().add("muted-label");
+        hint.setWrapText(true);
+        return new VBox(4, cmbVision, hint);
     }
 
     private void display(int index) {
@@ -227,6 +272,7 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
         txtModelId.setText(settings.effectiveModelId());
         txtApiKeyHidden.setText(settings.apiKey());
         txtWindow.setText(settings.contextWindowOverride() == 0 ? "" : Integer.toString(settings.contextWindowOverride()));
+        cmbVision.setValue(VisionOption.from(settings.visionCapable()));
         loading = false;
     }
 
@@ -290,7 +336,7 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
             AppSettings settings = profile.settings();
             return new Profile(profile.id(), profile.name(), new AppSettings(settings.provider(), settings.baseUrl(),
                     settings.modelId(), settings.apiKey(), cmbTheme.getValue(), cmbZoom.getValue(),
-                    settings.contextWindowOverride()));
+                    settings.contextWindowOverride(), settings.visionCapable()));
         }).toList();
         return new ModelCatalog(updated, defaultId, original.overrides());
     }
@@ -391,7 +437,12 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
                 txtBaseUrl.getText(),
                 txtModelId.getText(),
                 txtApiKeyHidden.getText(),
-                cmbTheme.getValue(), cmbZoom.getValue(), windowOverride()
+                cmbTheme.getValue(), cmbZoom.getValue(), windowOverride(), selectedVision()
         );
+    }
+
+    private Boolean selectedVision() {
+        VisionOption option = cmbVision.getValue();
+        return option == null ? null : option.value();
     }
 }

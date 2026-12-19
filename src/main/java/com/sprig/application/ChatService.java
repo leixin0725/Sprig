@@ -10,6 +10,7 @@ import com.sprig.domain.MessageRole;
 import com.sprig.domain.RequestInspection;
 import com.sprig.domain.RequestStatus;
 import com.sprig.domain.ToolCallSummary;
+import com.sprig.domain.MessageFileSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,11 +40,12 @@ public final class ChatService implements AutoCloseable {
     private final ContextAssemblyService contextAssemblyService;
     private final UsageRepository usageRepository;
     private final SettingsService settingsService;
+    private final ChatToolEventListener toolEvents;
     private final ExecutorService executor;
     private final ConcurrentHashMap<String, Set<Runnable>> subscriptions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> persistenceErrors = new ConcurrentHashMap<>();
     private final Set<String> starting = ConcurrentHashMap.newKeySet();
-    private final ConcurrentHashMap<String, ActiveRequest> activeByNode = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ChatActiveRequest> activeByNode = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, RequestInspection> lastInspectionByNode = new ConcurrentHashMap<>();
 
     public ChatService(
@@ -86,6 +88,7 @@ public final class ChatService implements AutoCloseable {
         this.modelClient = Objects.requireNonNull(modelClient, "modelClient must not be null");
         this.toolExecutor = toolExecutor;
         this.contextAssemblyService = contextAssemblyService;
+        this.toolEvents = new ChatToolEventListener(messageRepository, usageRepository, this::changed);
         this.executor = Executors.newFixedThreadPool(4, runnable -> {
             Thread t = new Thread(runnable, "sprig-chat-worker");
             t.setDaemon(true);
@@ -124,7 +127,7 @@ public final class ChatService implements AutoCloseable {
     }
 
     public String liveText(String nodeId) {
-        ActiveRequest active = activeByNode.get(nodeId);
+        ChatActiveRequest active = activeByNode.get(nodeId);
         return active == null ? "" : active.currentText();
     }
 
@@ -151,6 +154,10 @@ public final class ChatService implements AutoCloseable {
 
     public List<String> fileSources(String nodeId) {
         return messageRepository.fileSources(nodeId);
+    }
+
+    public List<MessageFileSource> fileSourceDetails(String nodeId) {
+        return messageRepository.fileSourceDetails(nodeId);
     }
 
     public RequestInspection getLastInspection(String nodeId) {
@@ -218,10 +225,8 @@ public final class ChatService implements AutoCloseable {
         ChatRequestRecord requestRecord = new ChatRequestRecord(
                 requestId, workspaceId, nodeId, userMsgId, assistantMsgId, RequestStatus.PENDING, null, now, now);
 
-        List<String> files = temporaryReferences == null ? List.of() : temporaryReferences.stream()
-                .filter(ref -> ref.targetType() == com.sprig.domain.ReferenceTargetType.FILE)
-                .map(ContextReference::targetRef).distinct().toList();
-        messageRepository.createPendingTurn(userMsg, assistantPlaceholder, requestRecord, files);
+        messageRepository.createPendingTurnWithSources(userMsg, assistantPlaceholder, requestRecord,
+                temporaryReferences == null ? List.of() : temporaryReferences);
         workspaceRepository.touchUpdatedAt(workspaceId);
 
         List<ChatMessage> history = messageRepository.findByNodeId(nodeId).stream()
@@ -286,7 +291,7 @@ public final class ChatService implements AutoCloseable {
     }
 
     public void cancelRequest(String nodeId) {
-        ActiveRequest active = activeByNode.get(nodeId);
+        ChatActiveRequest active = activeByNode.get(nodeId);
         if (active == null) {
             return;
         }
@@ -330,7 +335,7 @@ public final class ChatService implements AutoCloseable {
             List<ContextReference> temporaryReferences,
             ChatStreamListener listener, AppSettings settings) {
         List<ContextReference> refs = temporaryReferences == null ? List.of() : List.copyOf(temporaryReferences);
-        ActiveRequest active = new ActiveRequest(workspaceId, nodeId, requestId, assistantMessageId, listener);
+        ChatActiveRequest active = new ChatActiveRequest(workspaceId, nodeId, requestId, assistantMessageId, listener);
         if (activeByNode.putIfAbsent(nodeId, active) != null) {
             throw new SprigException("当前话题已有在途请求");
         }
@@ -349,11 +354,12 @@ public final class ChatService implements AutoCloseable {
                         assembled == null ? history : assembled.recentHistory(), toolExecutor,
                         assembled == null ? 0 : assembled.sources().stream()
                                 .filter(source -> !source.sourceKey().startsWith("history:"))
-                                .mapToInt(com.sprig.domain.ContextSourceReport::charsUsed).sum(), settings);
+                                .mapToInt(com.sprig.domain.ContextSourceReport::charsUsed).sum(), settings,
+                        visualAccess(active, settings));
                 ModelClient.ModelExecution execution = modelClient.streamChat(
                         turnRequest,
                         delta -> handleDelta(active, delta),
-                        toolListener(active),
+                        toolEvents.listener(active),
                         terminal -> handleTerminal(active, terminal));
                 active.executionRef.set(execution);
                 if (active.cancelled.get() && execution != null) {
@@ -368,63 +374,12 @@ public final class ChatService implements AutoCloseable {
         });
     }
 
-    private ModelClient.ToolListener toolListener(ActiveRequest active) {
-        return new ModelClient.ToolListener() {
-            // 手动重试复用消息请求 ID，每次执行仍需独立计量。
-            private final String attempt = active.requestId + "/" + UUID.randomUUID();
-            private int sequence;
-
-            @Override
-            public void usage(com.sprig.domain.CallUsage call) {
-                if (usageRepository == null) return;
-                try {
-                    usageRepository.save(active.workspaceId, active.nodeId, attempt, call);
-                    changed("usage:" + active.workspaceId);
-                } catch (RuntimeException error) {
-                    log.warn("保存调用用量失败 requestId={}", active.requestId, error);
-                }
-            }
-
-            @Override
-            public void started(String name, String precedingText) {
-                synchronized (active) {
-                    if (active.finished.get()) return;
-                    active.buffer.setLength(0);
-                    active.buffer.append(precedingText);
-                    sequence = messageRepository.startTool(active.assistantMessageId, precedingText, name);
-                }
-                active.listener.onToolStarted(active.workspaceId, active.nodeId, active.requestId, name);
-                changed(active.nodeId);
-            }
-
-            @Override
-            public void accept(ToolCallSummary summary) {
-                synchronized (active) {
-                    if (active.finished.get()) return;
-                    if (sequence == 0) {
-                        sequence = messageRepository.startTool(active.assistantMessageId,
-                                active.currentText(), summary.toolName());
-                    }
-                    messageRepository.finishTool(sequence, summary);
-                    sequence = 0;
-                }
-                active.listener.onToolCall(active.workspaceId, active.nodeId, active.requestId, summary);
-                changed(active.nodeId);
-            }
-
-            @Override
-            public void suggested(BranchSuggestion suggestion) {
-                synchronized (active) {
-                    if (active.finished.get()) return;
-                    messageRepository.addSuggestion(active.assistantMessageId, active.buffer.length(), suggestion);
-                }
-                active.listener.onSuggestion(active.workspaceId, active.nodeId, active.requestId, suggestion);
-                changed(active.nodeId);
-            }
-        };
+    private VisualAccessBroker visualAccess(ChatActiveRequest active, AppSettings settings) {
+        return VisualAccessCoordinator.bind(active.listener, settings,
+                () -> active.cancelled.get() || active.finished.get(), active.requestId);
     }
 
-    private void handleDelta(ActiveRequest active, String delta) {
+    private void handleDelta(ChatActiveRequest active, String delta) {
         if (delta == null || delta.isEmpty() || !active.append(delta)) {
             return;
         }
@@ -432,7 +387,7 @@ public final class ChatService implements AutoCloseable {
         changed(active.nodeId);
     }
 
-    private void handleTerminal(ActiveRequest active, ModelClient.ModelTerminal terminal) {
+    private void handleTerminal(ChatActiveRequest active, ModelClient.ModelTerminal terminal) {
         if (active.cancelled.get() || !active.finished.compareAndSet(false, true)) {
             return;
         }
@@ -466,13 +421,13 @@ public final class ChatService implements AutoCloseable {
         }
     }
 
-    private void persistenceFailed(ActiveRequest active, RuntimeException error) {
+    private void persistenceFailed(ChatActiveRequest active, RuntimeException error) {
         persistenceErrors.put(active.nodeId, "保存失败：" + error.getMessage());
         activeByNode.remove(active.nodeId, active);
         active.listener.onPersistenceFailure(active.workspaceId, active.nodeId, active.requestId, error);
     }
 
-    private void recordInspection(ActiveRequest active, ModelClient.ModelTerminal terminal) {
+    private void recordInspection(ChatActiveRequest active, ModelClient.ModelTerminal terminal) {
         var assembled = active.assembled;
         var metrics = terminal.metrics() != null ? terminal.metrics() : ModelClient.ModelCallMetrics.EMPTY;
         lastInspectionByNode.put(active.nodeId, new RequestInspection(
@@ -502,39 +457,4 @@ public final class ChatService implements AutoCloseable {
         executor.shutdownNow();
     }
 
-    private static final class ActiveRequest {
-        final String workspaceId;
-        final String nodeId;
-        final String requestId;
-        final String assistantMessageId;
-        volatile ContextAssemblyService.AssembledContext assembled;
-        final ChatStreamListener listener;
-        final AtomicBoolean cancelled = new AtomicBoolean(false);
-        final AtomicBoolean finished = new AtomicBoolean(false);
-        final AtomicReference<ModelClient.ModelExecution> executionRef = new AtomicReference<>();
-        private final StringBuilder buffer = new StringBuilder();
-
-        ActiveRequest(
-                String workspaceId,
-                String nodeId,
-                String requestId,
-                String assistantMessageId,
-                ChatStreamListener listener) {
-            this.workspaceId = workspaceId;
-            this.nodeId = nodeId;
-            this.requestId = requestId;
-            this.assistantMessageId = assistantMessageId;
-            this.listener = listener;
-        }
-
-        synchronized boolean append(String delta) {
-            if (finished.get()) return false;
-            buffer.append(delta);
-            return true;
-        }
-
-        synchronized String currentText() {
-            return buffer.toString();
-        }
-    }
 }

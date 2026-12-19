@@ -43,7 +43,8 @@ final class HomeView extends ScrollPane {
         this.window = window;
         this.workspaces = workspaces;
         editor = new MessageInput(window, null, "输入消息，Ctrl+Enter 发送", this::submit,
-                Icons.button("paperclip", "添加文本文件", this::chooseFiles));
+                Icons.button("paperclip", "添加文件", this::chooseFiles));
+        FileTransfer.installAttachments(editor, files -> files.forEach(file -> attach(file.toPath())));
         Label title = new Label("今天想聊点什么？");
         title.getStyleClass().add("home-title");
         Label recent = new Label("最近工作区");

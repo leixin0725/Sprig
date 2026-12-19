@@ -1,12 +1,9 @@
 package com.sprig.application;
 
 import com.sprig.domain.TopicNode;
-import com.sprig.domain.Workspace;
+import com.sprig.domain.document.DocumentFormat;
 import com.sprig.persistence.NioWorkspaceStorage;
 
-import javax.imageio.ImageIO;
-import javax.imageio.stream.MemoryCacheImageInputStream;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -15,8 +12,8 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -27,7 +24,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
 /**
- * 工作区共享文件服务：用户界面与 Agent 工具共用同一实现，负责路径边界、认知删除保护与并发写锁。
+ * 工作区共享文件服务：区分可管理文件（文本与常用文档）、可编辑文本和可供 Agent 操作的文件。
+ * readTextFile/writeTextFile/deleteTextFile 保持严格 UTF-8 文本语义；二进制导入走流式校验与原子提交。
  */
 public final class WorkspaceFileService {
 
@@ -36,9 +34,14 @@ public final class WorkspaceFileService {
             ".ini", ".java", ".py", ".js", ".ts", ".c", ".cpp", ".h", ".cs", ".go", ".rs", ".html",
             ".css", ".jsx", ".tsx", ".vue", ".sql", ".sh", ".ps1", ".bat", ".log");
 
-    // 内嵌位图会同时占用 Java 与 WebKit 内存，限制压缩体积和解码后的像素数量。
-    private static final int MAX_IMAGE_BYTES = 12 * 1024 * 1024;
-    private static final long MAX_IMAGE_PIXELS = 32_000_000L;
+    public static final List<String> DOCUMENT_EXTENSIONS = java.util.Arrays.stream(DocumentFormat.values())
+            .flatMap(format -> format.extensions().stream())
+            .toList();
+
+    public static final List<String> MANAGEABLE_EXTENSIONS = java.util.stream.Stream.concat(
+            SUPPORTED_EXTENSIONS.stream(), DOCUMENT_EXTENSIONS.stream()).distinct().toList();
+
+    public static final long MAX_IMPORT_BYTES = 64L * 1024 * 1024;
 
     public record WorkspaceFileEntry(
             String relativePath,
@@ -47,12 +50,21 @@ public final class WorkspaceFileService {
             boolean cognitionFile,
             Instant lastModified
     ) {
+        public boolean editableText() {
+            return isSupportedTextFile(name);
+        }
+
+        public Optional<DocumentFormat> documentFormat() {
+            return editableText() ? Optional.empty() : DocumentFormat.fromFileName(name);
+        }
     }
 
     private final WorkspaceRepository workspaceRepository;
     private final NodeRepository nodeRepository;
     private final WorkspaceStorage workspaceStorage;
     private final ConcurrentHashMap<Path, ReentrantLock> fileLocks = new ConcurrentHashMap<>();
+    private final WorkspaceFileImporter importer = new WorkspaceFileImporter(this);
+    private volatile DocumentService documentService;
 
     public WorkspaceFileService(
             WorkspaceRepository workspaceRepository,
@@ -63,11 +75,20 @@ public final class WorkspaceFileService {
         this.workspaceStorage = Objects.requireNonNull(workspaceStorage);
     }
 
+    /** 文档服务与文件服务存在导入校验协作；由装配入口在两者构造完成后连接。 */
+    public void attachDocumentService(DocumentService service) {
+        this.documentService = Objects.requireNonNull(service);
+    }
+
+    DocumentService documentService() {
+        return documentService;
+    }
+
     public List<WorkspaceFileEntry> listFiles(String workspaceId, String relativeDir, boolean includeArchived) {
-        Path wsRoot = requireWorkspaceRoot(workspaceId);
+        Path wsRoot = workspaceRoot(workspaceId);
         Path targetDir = (relativeDir == null || relativeDir.isBlank())
                 ? wsRoot
-                : resolveInside(wsRoot, relativeDir);
+                : WorkspacePathGuard.resolveInside(wsRoot, relativeDir);
         if (!Files.exists(targetDir)) {
             return List.of();
         }
@@ -80,19 +101,14 @@ public final class WorkspaceFileService {
         List<WorkspaceFileEntry> entries = new ArrayList<>();
         try (Stream<Path> walk = Files.walk(targetDir)) {
             walk.filter(Files::isRegularFile)
-                    .filter(p -> isSupportedTextFile(p.getFileName().toString()))
+                    .filter(p -> isManageableFile(p.getFileName().toString()))
+                    .filter(p -> !WorkspacePathGuard.isInternalTemp(p))
                     .sorted(Comparator.comparing(Path::toString))
                     .forEach(file -> {
                         String rel = wsRoot.relativize(file).toString().replace('\\', '/');
                         if (!rel.startsWith("files/") && !rel.startsWith("nodes/")) return;
-                        if (!includeArchived && rel.startsWith("nodes/")) {
-                            String[] parts = rel.split("/", 3);
-                            if (parts.length >= 2) {
-                                String nodeRel = "nodes/" + parts[1];
-                                if (!activeNodeDirs.contains(nodeRel)) {
-                                    return;
-                                }
-                            }
+                        if (!includeArchived && rel.startsWith("nodes/") && archivedNode(activeNodeDirs, rel)) {
+                            return;
                         }
                         try {
                             entries.add(new WorkspaceFileEntry(
@@ -102,12 +118,21 @@ public final class WorkspaceFileService {
                                     NioWorkspaceStorage.COGNITION_FILE_NAME.equals(file.getFileName().toString()),
                                     Files.getLastModifiedTime(file).toInstant()));
                         } catch (IOException ignored) {
+                            // 列表生成期间文件可能被移除，忽略该条目。
                         }
                     });
             return entries;
         } catch (IOException ex) {
             throw new SprigException("列举工作区文件失败: " + ex.getMessage(), ex);
         }
+    }
+
+    private static boolean archivedNode(Set<String> activeNodeDirs, String rel) {
+        String[] parts = rel.split("/", 3);
+        if (parts.length < 2) {
+            return true;
+        }
+        return !activeNodeDirs.contains("nodes/" + parts[1]);
     }
 
     /** 阅读区只接收经校验的位图数据，绝不获得工作区文件 URL。 */
@@ -121,14 +146,14 @@ public final class WorkspaceFileService {
             if (path.startsWith("/") || path.contains(":")) {
                 return Optional.empty();
             }
-            Path root = requireWorkspaceRoot(workspaceId);
+            Path root = workspaceRoot(workspaceId);
             Path relative = document == null ? Path.of(path) : Path.of(document).resolveSibling(path);
-            Path file = resolveInside(root, relative.toString()).toRealPath();
+            Path file = WorkspacePathGuard.resolveInside(root, relative.toString()).toRealPath();
             if (!file.startsWith(root) || !Files.isRegularFile(file)
                     || !isImageDirectory(workspaceId, root.relativize(file))) {
                 return Optional.empty();
             }
-            return encodeBitmap(file);
+            return MarkdownImageCodec.encodeBitmap(file);
         } catch (IOException | IllegalArgumentException | SprigException ex) {
             // Markdown 中失效或越界的目标按缺图显示，不影响其余正文阅读。
             return Optional.empty();
@@ -146,46 +171,9 @@ public final class WorkspaceFileService {
                 .anyMatch(node -> relative.startsWith(Path.of(node.dirRelativePath())));
     }
 
-    private static Optional<String> encodeBitmap(Path file) throws IOException {
-        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
-        String format = switch (name.substring(name.lastIndexOf('.') + 1)) {
-            case "jpg", "jpeg" -> "jpeg";
-            case "gif" -> "gif";
-            case "png" -> "png";
-            default -> "";
-        };
-        if (!name.contains(".") || format.isEmpty() || Files.size(file) > MAX_IMAGE_BYTES) {
-            return Optional.empty();
-        }
-        byte[] bytes;
-        try (var in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            bytes = in.readNBytes(MAX_IMAGE_BYTES + 1);
-        }
-        if (bytes.length > MAX_IMAGE_BYTES) {
-            return Optional.empty();
-        }
-        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
-            var readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) {
-                return Optional.empty();
-            }
-            var reader = readers.next();
-            try {
-                reader.setInput(input);
-                if (!format.equalsIgnoreCase(reader.getFormatName())
-                        || (long) reader.getWidth(0) * reader.getHeight(0) > MAX_IMAGE_PIXELS) {
-                    return Optional.empty();
-                }
-                return Optional.of("data:image/" + format + ";base64," + Base64.getEncoder().encodeToString(bytes));
-            } finally {
-                reader.dispose();
-            }
-        }
-    }
-
     public String readTextFile(String workspaceId, String relativePath) {
-        Path wsRoot = requireWorkspaceRoot(workspaceId);
-        Path target = resolveAllowedTextPath(wsRoot, relativePath);
+        Path wsRoot = workspaceRoot(workspaceId);
+        Path target = WorkspacePathGuard.resolveText(wsRoot, relativePath);
         if (!Files.isRegularFile(target)) {
             throw new SprigException("文件不存在: " + relativePath);
         }
@@ -204,13 +192,18 @@ public final class WorkspaceFileService {
         return write(workspaceId, relativePath, content, expectedLastModified, false);
     }
 
-    private WorkspaceFileEntry write(String workspaceId, String relativePath, String content,
+    WorkspaceFileEntry write(String workspaceId, String relativePath, String content,
+                             Instant expectedLastModified, boolean createOnly) {
+        return writeResolved(workspaceRoot(workspaceId), workspaceId, relativePath, content,
+                expectedLastModified, createOnly);
+    }
+
+    /** 已有工作区根时直接写入，避免重复解析根目录与触发存储层副作用。 */
+    WorkspaceFileEntry writeResolved(Path wsRoot, String workspaceId, String relativePath, String content,
                                      Instant expectedLastModified, boolean createOnly) {
         Objects.requireNonNull(content, "content must not be null");
-        Path wsRoot = requireWorkspaceRoot(workspaceId);
-        Path target = resolveAllowedTextPath(wsRoot, relativePath);
-
-        ReentrantLock lock = fileLocks.computeIfAbsent(target, k -> new ReentrantLock());
+        Path target = WorkspacePathGuard.resolveText(wsRoot, relativePath);
+        ReentrantLock lock = lockFor(target);
         lock.lock();
         try {
             if (expectedLastModified != null && Files.exists(target)) {
@@ -228,12 +221,8 @@ public final class WorkspaceFileService {
             } else {
                 Files.writeString(target, content, StandardCharsets.UTF_8);
             }
-            return new WorkspaceFileEntry(
-                    wsRoot.relativize(target).toString().replace('\\', '/'),
-                    target.getFileName().toString(),
-                    Files.size(target),
-                    NioWorkspaceStorage.COGNITION_FILE_NAME.equals(target.getFileName().toString()),
-                    Files.getLastModifiedTime(target).toInstant());
+            invalidate(workspaceId, relativePath);
+            return entryFor(wsRoot, target);
         } catch (IOException ex) {
             throw new SprigException("写入文件失败: " + relativePath, ex);
         } finally {
@@ -242,18 +231,30 @@ public final class WorkspaceFileService {
     }
 
     public void deleteTextFile(String workspaceId, String relativePath) {
-        Path wsRoot = requireWorkspaceRoot(workspaceId);
-        Path target = resolveAllowedTextPath(wsRoot, relativePath);
-        if (NioWorkspaceStorage.COGNITION_FILE_NAME.equals(target.getFileName().toString())) {
+        Path wsRoot = workspaceRoot(workspaceId);
+        Path target = WorkspacePathGuard.resolveText(wsRoot, relativePath);
+        deleteResolved(workspaceId, target, relativePath, "待删除文件不存在: " + relativePath);
+    }
+
+    /** 界面删除普通文件（文本或常用文件）； cognition.md 与 Agent 文本工具仍受各自保护。 */
+    public void deleteManagedFile(String workspaceId, String relativePath) {
+        Path wsRoot = workspaceRoot(workspaceId);
+        Path target = WorkspacePathGuard.resolveManaged(wsRoot, relativePath);
+        deleteResolved(workspaceId, target, relativePath, "待删除文件不存在: " + relativePath);
+    }
+
+    private void deleteResolved(String workspaceId, Path target, String relativePath, String missingMessage) {
+        if (WorkspacePathGuard.isCognition(target)) {
             throw new SprigException("节点认知文件 cognition.md 不可单独删除，仅可编辑或清空内容");
         }
         if (!Files.exists(target)) {
-            throw new SprigException("待删除文件不存在: " + relativePath);
+            throw new SprigException(missingMessage);
         }
-        ReentrantLock lock = fileLocks.computeIfAbsent(target, k -> new ReentrantLock());
+        ReentrantLock lock = lockFor(target);
         lock.lock();
         try {
             Files.deleteIfExists(target);
+            invalidate(workspaceId, relativePath);
         } catch (IOException ex) {
             throw new SprigException("删除文件失败: " + relativePath, ex);
         } finally {
@@ -262,7 +263,7 @@ public final class WorkspaceFileService {
     }
 
     public java.util.Map<String, String> identities(String workspace, List<WorkspaceFileEntry> entries) {
-        Path root = requireWorkspaceRoot(workspace);
+        Path root = workspaceRoot(workspace);
         var keys = new java.util.HashMap<String, String>();
         for (var file : entries) {
             if (file.cognitionFile()) continue;
@@ -281,12 +282,12 @@ public final class WorkspaceFileService {
     }
 
     public void moveFile(String workspace, String from, String to, Runnable relink) {
-        Path root = requireWorkspaceRoot(workspace);
+        Path root = workspaceRoot(workspace);
         Path source = movable(root, from);
         Path target = movable(root, to);
         if (source.equals(target)) throw new SprigException("请选择不同的名称或位置");
-        ReentrantLock first = fileLocks.computeIfAbsent(source.compareTo(target) < 0 ? source : target, k -> new ReentrantLock());
-        ReentrantLock second = fileLocks.computeIfAbsent(source.compareTo(target) < 0 ? target : source, k -> new ReentrantLock());
+        ReentrantLock first = lockFor(source.compareTo(target) < 0 ? source : target);
+        ReentrantLock second = lockFor(source.compareTo(target) < 0 ? target : source);
         first.lock();
         second.lock();
         try {
@@ -304,6 +305,8 @@ public final class WorkspaceFileService {
                 }
                 throw failure;
             }
+            invalidate(workspace, from);
+            invalidate(workspace, to);
         } catch (java.nio.file.FileAlreadyExistsException ex) {
             throw new SprigException("目标已存在，请更换名称", ex);
         } catch (IOException ex) {
@@ -314,29 +317,47 @@ public final class WorkspaceFileService {
         }
     }
 
+    /** 同一工作区内的安全复制；目标已存在时失败，不覆盖。 */
+    public WorkspaceFileEntry copyManagedFile(String workspaceId, String from, String to) {
+        Path root = workspaceRoot(workspaceId);
+        Path source = movable(root, from);
+        Path target = movable(root, to);
+        if (source.equals(target)) throw new SprigException("请选择不同的复制目标");
+        ReentrantLock first = lockFor(source.compareTo(target) < 0 ? source : target);
+        ReentrantLock second = lockFor(source.compareTo(target) < 0 ? target : source);
+        first.lock();
+        second.lock();
+        try {
+            if (!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) throw new SprigException("源文件已不可用");
+            Files.createDirectories(target.getParent());
+            Files.copy(source, target);
+            invalidate(workspaceId, to);
+            return entryFor(root, target);
+        } catch (java.nio.file.FileAlreadyExistsException ex) {
+            throw new SprigException("目标已存在，不能覆盖: " + to, ex);
+        } catch (IOException ex) {
+            throw new SprigException("复制文件失败：" + ex.getMessage(), ex);
+        } finally {
+            second.unlock();
+            first.unlock();
+        }
+    }
+
     private static Path movable(Path root, String path) {
-        Path resolved = resolveAllowedTextPath(root, path);
-        if (!root.relativize(resolved).toString().replace('\\', '/').equals(path)
-                || NioWorkspaceStorage.COGNITION_FILE_NAME.equalsIgnoreCase(resolved.getFileName().toString())) {
+        Path resolved = WorkspacePathGuard.resolveManaged(root, path);
+        String canonical = root.relativize(resolved).toString().replace('\\', '/');
+        if (!canonical.equals(path.replace('\\', '/')) || WorkspacePathGuard.isCognition(resolved)) {
             throw new SprigException("不能移动认知文件或使用非规范路径");
         }
         return resolved;
     }
 
     public WorkspaceFileEntry importFile(String workspaceId, String targetRelativeDir, Path externalSource) {
-        String content = readImportSource(externalSource);
-        String fileName = externalSource.getFileName().toString();
-        String dir = (targetRelativeDir == null || targetRelativeDir.isBlank()) ? "files" : targetRelativeDir.trim();
-        String relTarget = dir.endsWith("/") ? dir + fileName : dir + "/" + fileName;
-        int dot = relTarget.lastIndexOf('.');
-        for (int n = 1; ; n++) {
-            String path = n == 1 ? relTarget : relTarget.substring(0, dot) + " (" + n + ")" + relTarget.substring(dot);
-            try {
-                return write(workspaceId, path, content, null, true);
-            } catch (SprigException ex) {
-                if (!(ex.getCause() instanceof java.nio.file.FileAlreadyExistsException)) throw ex;
-            }
-        }
+        return importer.importFile(workspaceId, targetRelativeDir, externalSource);
+    }
+
+    public void validateImportSource(Path externalSource) {
+        importer.validate(externalSource);
     }
 
     static String readImportSource(Path externalSource) {
@@ -346,8 +367,15 @@ public final class WorkspaceFileService {
         }
         String fileName = externalSource.getFileName().toString();
         if (!isSupportedTextFile(fileName)) {
+            if (DocumentFormat.fromFileName(fileName).isPresent()) {
+                throw new SprigException("文档文件需要由文档服务导入: " + fileName);
+            }
             throw new SprigException("不支持该文本格式: " + fileName);
         }
+        return readUtf8Text(externalSource, fileName);
+    }
+
+    private static String readUtf8Text(Path externalSource, String fileName) {
         try {
             String content = Files.readString(externalSource, StandardCharsets.UTF_8);
             if (content.indexOf(0) >= 0) throw new SprigException("不能导入二进制文件: " + fileName);
@@ -359,52 +387,53 @@ public final class WorkspaceFileService {
         }
     }
 
-    private Path requireWorkspaceRoot(String workspaceId) {
-        Workspace ws = workspaceRepository.findById(workspaceId)
-                .orElseThrow(() -> new SprigException("工作区不存在: " + workspaceId));
-        try {
-            return workspaceStorage.resolveWorkspaceRoot(ws.rootRelativePath()).toRealPath();
-        } catch (IOException ex) {
-            throw new SprigException("工作区目录不可访问: " + ws.id(), ex);
-        }
+    Path workspaceRoot(String workspaceId) {
+        return WorkspacePathGuard.requireRoot(workspaceRepository, workspaceStorage, workspaceId);
     }
 
-    private static Path resolveAllowedTextPath(Path wsRoot, String relativePath) {
-        Path resolved = resolveInside(wsRoot, relativePath);
-        String rel = wsRoot.relativize(resolved).toString().replace('\\', '/');
-        if (!rel.startsWith("files/") && !rel.startsWith("nodes/")) {
-            throw new SprigException("仅允许访问工作区 files/ 或 nodes/ 下的文本文件: " + relativePath);
-        }
-        String fileName = resolved.getFileName().toString();
-        if (!isSupportedTextFile(fileName)) {
-            throw new SprigException("不支持该文本格式: " + fileName);
-        }
-        return resolved;
+    Path resolveManagedPath(String workspaceId, String relativePath) {
+        return WorkspacePathGuard.resolveManaged(workspaceRoot(workspaceId), relativePath);
     }
 
-    private static Path resolveInside(Path wsRoot, String relativePath) {
-        if (relativePath == null || relativePath.isBlank()) {
-            throw new SprigException("文件路径不能为空");
+    Path resolveDocumentPath(String workspaceId, String relativePath) {
+        Path target = resolveManagedPath(workspaceId, relativePath);
+        if (DocumentFormat.fromFileName(target.getFileName().toString()).isEmpty()) {
+            throw new SprigException("不是受支持的常用文件格式: " + relativePath);
         }
-        Path candidate = wsRoot.resolve(relativePath.replace('\\', '/')).normalize();
-        if (!candidate.startsWith(wsRoot)) {
-            throw new SprigException("路径越界，禁止访问工作区外位置: " + relativePath);
-        }
-        try {
-            Path current = candidate.getParent();
-            while (current != null && !current.equals(wsRoot)) {
-                if (Files.exists(current, LinkOption.NOFOLLOW_LINKS) && !current.toRealPath().startsWith(wsRoot)) {
-                    throw new SprigException("检测到越界符号链接: " + relativePath);
-                }
-                current = current.getParent();
+        String rel = workspaceRoot(workspaceId).relativize(target).toString().replace('\\', '/');
+        if (rel.startsWith("nodes/")) {
+            String[] parts = rel.split("/", 3);
+            if (parts.length < 2) {
+                throw new SprigException("节点文件路径不完整: " + relativePath);
             }
-            if (Files.exists(candidate, LinkOption.NOFOLLOW_LINKS) && !candidate.toRealPath().startsWith(wsRoot)) {
-                throw new SprigException("检测到越界符号链接目标: " + relativePath);
+            TopicNode node = nodeRepository.findById(parts[1])
+                    .filter(item -> item.workspaceId().equals(workspaceId) && !item.archived())
+                    .orElseThrow(() -> new SprigException("节点已归档、删除或不可访问: " + relativePath));
+            if (node == null) {
+                throw new SprigException("节点不可访问: " + relativePath);
             }
-        } catch (IOException ex) {
-            throw new SprigException("校验文件路径失败: " + relativePath, ex);
         }
-        return candidate;
+        return target;
+    }
+
+    ReentrantLock lockFor(Path target) {
+        return fileLocks.computeIfAbsent(target, k -> new ReentrantLock());
+    }
+
+    WorkspaceFileEntry entryFor(Path wsRoot, Path target) throws IOException {
+        return new WorkspaceFileEntry(
+                wsRoot.relativize(target).toString().replace('\\', '/'),
+                target.getFileName().toString(),
+                Files.size(target),
+                WorkspacePathGuard.isCognition(target),
+                Files.getLastModifiedTime(target).toInstant());
+    }
+
+    void invalidate(String workspaceId, String relativePath) {
+        DocumentService docs = documentService;
+        if (docs != null) {
+            docs.invalidateCache(workspaceId, relativePath);
+        }
     }
 
     public static boolean isSupportedTextFile(String fileName) {
@@ -413,5 +442,13 @@ public final class WorkspaceFileService {
         }
         String lower = fileName.toLowerCase(Locale.ROOT);
         return SUPPORTED_EXTENSIONS.stream().anyMatch(lower::endsWith);
+    }
+
+    public static boolean isDocumentFile(String fileName) {
+        return DocumentFormat.fromFileName(fileName).isPresent();
+    }
+
+    public static boolean isManageableFile(String fileName) {
+        return isSupportedTextFile(fileName) || isDocumentFile(fileName);
     }
 }

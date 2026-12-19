@@ -10,7 +10,6 @@ import javafx.util.Duration;
 import javafx.util.StringConverter;
 
 import java.util.*;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /** 工作区切换和导航的协调入口。分支及请求规则由应用服务执行。 */
@@ -28,6 +27,11 @@ public final class MainWindow extends BorderPane {
     final Sidebar sidebar;
     final Map<String, TopicNode> nodes = new LinkedHashMap<>();
     final SettingsService settingsService;
+    final DocumentService documents;
+    final ExternalOpenService externalOpen;
+    final SourceReferenceService sourceReferences;
+    final ExternalOpenSupport externalOpenSupport;
+    final WorkspaceDialogs dialogs;
     private final HomeView home;
     private final HBox navigation = new HBox(8);
     private final WorkspaceService workspaces;
@@ -47,17 +51,31 @@ public final class MainWindow extends BorderPane {
     MainWindow(WorkspaceService workspaces, TopicTreeService topics, WorkspaceFileService files,
                ReferenceService references, ChatService chat, SettingsService settingsService,
                ThemeManager themes, String modeLabel, WorkbenchState state) {
+        this(workspaces, topics, files, references, chat, settingsService, themes, modeLabel, state,
+                null, null, null);
+    }
+
+    MainWindow(WorkspaceService workspaces, TopicTreeService topics, WorkspaceFileService files,
+               ReferenceService references, ChatService chat, SettingsService settingsService,
+               ThemeManager themes, String modeLabel, WorkbenchState state,
+               DocumentService documents, ExternalOpenService externalOpen,
+               SourceReferenceService sourceReferences) {
         this.workspaces = workspaces;
         this.topics = topics;
         this.files = files;
         this.references = references;
         this.chat = chat;
         this.settingsService = settingsService;
+        this.documents = documents;
+        this.externalOpen = externalOpen;
+        this.sourceReferences = sourceReferences;
+        this.externalOpenSupport = new ExternalOpenSupport(this, ExternalBridge.of(externalOpen));
         this.themeManager = themes;
         this.state = state;
         windowSize = new WindowSize(state.width(), state.height());
         tasks = new UiTasks(themes);
         bench = new Workbench(this::page, this::title, this::locate, this::changed);
+        dialogs = new WorkspaceDialogs(this);
         filesPanel = new WorkspaceFilesPanel(this);
         filesPanel.setCanDelete(path -> bench.pages().stream()
                 .filter(p -> p instanceof DocumentView d && d.path().equals(path)).allMatch(Workbench.Page::canClose));
@@ -98,7 +116,7 @@ public final class MainWindow extends BorderPane {
                 switchTo(selector.getValue());
             }
         });
-        tree.setOnCreateChild(this::createChild);
+        tree.setOnCreateChild(dialogs::createChild);
         tree.setOnDeleteNode(this::delete);
         tree.setOnToggleArchive(this::archive);
         autosave.setOnFinished(e -> save());
@@ -297,7 +315,10 @@ public final class MainWindow extends BorderPane {
 
     void refreshFiles() {
         catalog.refresh();
-        for (var page : bench.pages()) if (page instanceof DocumentView doc) doc.refresh();
+        for (var page : bench.pages()) {
+            if (page instanceof DocumentView doc) doc.refresh();
+            else if (page instanceof ChatView chatView) chatView.refreshSourceState();
+        }
     }
 
     void rememberFiles(String ws, List<WorkspaceFileService.WorkspaceFileEntry> entries) {
@@ -306,14 +327,25 @@ public final class MainWindow extends BorderPane {
 
     void openFile(String path, boolean permanent) { bench.open(file(path), permanent, false); }
 
-    void editFile(String path) {
-        openFile(path, true);
-        if (bench.current() instanceof DocumentView doc) doc.edit();
+    void openPath(String path, boolean permanent) {
+        if (loading || current == null || path == null || path.isBlank()) return;
+        externalOpenSupport.openPath(path, permanent);
     }
+
+    void openExternal(String path) {
+        if (loading || current == null || path == null || path.isBlank()) return;
+        externalOpenSupport.open(path);
+    }
+
+    String absoluteFilePath(String path) { return externalOpenSupport.absoluteFilePath(path); }
+
+    static void copyText(String text) { ExternalOpenSupport.copyText(text); }
+
+    void editFile(String path) { externalOpenSupport.editFile(path); }
 
     private void navigate(String action, TopicNode node) {
         switch (action) {
-            case "rename" -> prompt("重命名话题", node.title()).ifPresent(name ->
+            case "rename" -> dialogs.prompt("重命名话题", node.title()).ifPresent(name ->
                     modify(node, () -> topics.renameNode(node.workspaceId(), node.id(), name)));
             case "reference" -> {
                 if (bench.current() instanceof ChatView chatView) chatView.reference(node);
@@ -358,7 +390,7 @@ public final class MainWindow extends BorderPane {
 
     private void renameWorkspace() {
         Workspace target = current;
-        prompt("重命名工作区", target.name()).ifPresent(name -> {
+        dialogs.prompt("重命名工作区", target.name()).ifPresent(name -> {
             beginLoading();
             tasks.run(() -> workspaces.renameWorkspace(target.id(), name), renamed -> {
                 current = renamed;
@@ -373,47 +405,13 @@ public final class MainWindow extends BorderPane {
     }
 
     private void newWorkspace() {
-        prompt("新建工作区", "").ifPresent(name -> tasks.run(() -> workspaces.createWorkspace(name), ws -> {
+        dialogs.prompt("新建工作区", "").ifPresent(name -> tasks.run(() -> workspaces.createWorkspace(name), ws -> {
             selector.getItems().add(0, ws);
             switchTo(ws);
         }));
     }
 
-    Optional<String> prompt(String title, String value) {
-        TextInputDialog dialog = new TextInputDialog(value);
-        dialog.setTitle(title);
-        dialog.setHeaderText(title);
-        themeManager.styleDialog(dialog);
-        return dialog.showAndWait().filter(v -> !v.isBlank());
-    }
-
-    void createChild(TopicNode parent) {
-        branchDialog("创建子话题", "子话题", (title, side) -> branch(parent.workspaceId(), null, side,
-                () -> new Created(topics.createChildNode(parent.workspaceId(), parent.id(), title), null)));
-    }
-
-    void branchDialog(String header, String value, java.util.function.BiConsumer<String, Boolean> done) {
-        Dialog<ButtonType> dialog = new Dialog<>();
-        dialog.setTitle(header);
-        TextField name = new TextField(value);
-        CheckBox side = new CheckBox("在右侧分屏打开");
-        dialog.getDialogPane().setContent(new VBox(8, name, side));
-        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
-        themeManager.styleDialog(dialog);
-        if (dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) done.accept(name.getText(), side.isSelected());
-    }
-
     record Created(TopicNode node, String prompt) {}
-
-    void branch(String ws, ContentKey source, boolean side, Supplier<Created> operation) {
-        if (source != null) bench.pin(source);
-        var target = source == null ? bench.layout.active : bench.layout.owner(source);
-        tasks.run(operation, result -> refreshNodes(ws, () -> {
-            if (bench.layout.groups().contains(target)) bench.layout.active = target;
-            bench.open(topic(result.node().id()), true, side);
-            if (result.prompt() != null && bench.current() instanceof ChatView view) view.send(result.prompt());
-        }));
-    }
 
     void refreshNodes(String ws, Runnable after) {
         tasks.run(() -> topics.listAllNodes(ws), all -> {

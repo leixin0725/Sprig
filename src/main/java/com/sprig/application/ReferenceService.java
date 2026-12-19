@@ -7,6 +7,7 @@ import com.sprig.domain.RequestStatus;
 import com.sprig.domain.TopicNode;
 import com.sprig.domain.ReferenceScope;
 import com.sprig.domain.ReferenceTargetType;
+import com.sprig.domain.document.SourceDetail;
 
 import java.time.Instant;
 import java.util.List;
@@ -38,6 +39,15 @@ public final class ReferenceService {
             ReferenceTargetType targetType,
             String targetRef,
             String displayLabel) {
+        return pinReference(nodeId, targetType, targetRef, displayLabel, null);
+    }
+
+    public ContextReference pinReference(
+            String nodeId,
+            ReferenceTargetType targetType,
+            String targetRef,
+            String displayLabel,
+            SourceDetail sourceDetail) {
         Objects.requireNonNull(nodeId, "nodeId must not be null");
         Objects.requireNonNull(targetType, "targetType must not be null");
         if (targetRef == null || targetRef.isBlank()) {
@@ -58,14 +68,15 @@ public final class ReferenceService {
         }
 
         String label = (displayLabel == null || displayLabel.isBlank()) ? targetRef.trim() : displayLabel.trim();
-        ContextReference created = new ContextReference(
-                "ref-" + UUID.randomUUID(),
-                nodeId,
-                targetType,
-                targetRef.trim(),
-                label,
-                ReferenceScope.PINNED,
-                Instant.now());
+        ContextReference created = sourceDetail == null
+                ? new ContextReference(
+                        "ref-" + UUID.randomUUID(), nodeId, targetType, targetRef.trim(), label,
+                        ReferenceScope.PINNED, Instant.now())
+                : new ContextReference(
+                        "ref-" + UUID.randomUUID(), nodeId, targetType, targetRef.trim(), label,
+                        ReferenceScope.PINNED, Instant.now(),
+                        sourceDetail.location(), sourceDetail.excerpt(), sourceDetail.version().sha256(),
+                        sourceDetail.version().modifiedMillis(), sourceDetail.version().sizeBytes());
         referenceRepository.insert(created);
         return created;
     }

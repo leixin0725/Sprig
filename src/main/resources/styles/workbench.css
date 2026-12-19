@@ -96,6 +96,15 @@
 .composer .text-area:expanded .scroll-bar:vertical { -fx-pref-width: 0.8em; -fx-opacity: 1; }
 .composer .chip { -fx-padding: 0 0.21em 0 0.42em; -fx-background-color: -sprig-selected; -fx-background-radius: 6; }
 .composer .chip .label { -fx-font-size: 0.923em; }
+.composer .chip.source-chip { -fx-border-color: transparent; -fx-border-width: 1; -fx-border-radius: 6; }
+.composer .chip.source-stale { -fx-border-color: -sprig-warning; }
+.composer .chip .source-open:hover { -fx-text-fill: -sprig-accent; }
+.composer .chip.source-missing .source-open { -fx-opacity: .55; }
+.composer .chip .source-status { -fx-font-size: 0.846em; -fx-padding: 0 0.28em; -fx-background-radius: 4; }
+.composer .chip .source-status.source-stale { -fx-text-fill: -sprig-warning; }
+.composer .chip .source-status.source-missing { -fx-opacity: .75; }
+.composer .chip .source-copy { -fx-padding: 0.14em 0.21em; -fx-background-radius: 4; }
+.composer .chip .source-copy .glyph { -fx-font-size: 0.95em; }
 .usage-bar { -fx-padding: 0 0.84em 0.28em 0.84em; -fx-spacing: 3; -fx-alignment: center-left; }
 .usage-summary {
     -fx-font-size: 0.923em; -fx-padding: 0.21em 0.42em; -fx-background-radius: 5;
@@ -105,8 +114,8 @@
 .usage-summary:hover { -fx-background-color: -sprig-hover; -fx-opacity: 1; }
 .usage-track, .usage-arc { -fx-stroke-width: 2; -fx-fill: transparent; -fx-stroke: -fx-text-background-color; }
 .usage-track { -fx-opacity: .25; }
-.usage-warning { -fx-text-fill: #cb881b; }
-.usage-warning .usage-arc { -fx-stroke: #cb881b; }
+.usage-warning { -fx-text-fill: -sprig-warning; }
+.usage-warning .usage-arc { -fx-stroke: -sprig-warning; }
 .usage-danger { -fx-text-fill: -sprig-danger; }
 .usage-danger .usage-arc { -fx-stroke: -sprig-danger; }
 .usage-card {
@@ -169,6 +178,9 @@
 .summary-scroll .separator { -fx-padding: 0.35em 0.28em; }
 .summary-heading { -fx-padding: 0.14em 0.42em; -fx-font-weight: bold; -fx-opacity: .7; }
 .summary-file { -fx-padding: 0.42em; -fx-graphic-text-gap: 10; -fx-background-radius: 6; -fx-cursor: hand; }
+.summary-file.source-stale { -fx-text-fill: -sprig-warning; }
+.summary-file.source-stale .glyph { -fx-text-fill: -sprig-warning; }
+.summary-file.source-missing { -fx-opacity: .5; -fx-cursor: default; }
 .file-hint {
     -fx-padding: 0.35em 0.7em; -fx-background-radius: 8; -fx-background-color: -sprig-accent;
     -fx-text-fill: -sprig-surface; -fx-font-weight: bold;

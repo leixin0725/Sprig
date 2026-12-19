@@ -5,6 +5,8 @@ import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.ToolCallSummary;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.ChatRequestRecord;
+import com.sprig.domain.ContextReference;
+import com.sprig.domain.MessageFileSource;
 import com.sprig.domain.RequestStatus;
 
 import java.util.List;
@@ -29,6 +31,22 @@ public interface MessageRepository {
     }
 
     default List<String> fileSources(String nodeId) { return List.of(); }
+
+    /** 带定位、摘录与版本快照的用户消息文件来源；默认实现仅保留路径。 */
+    default List<MessageFileSource> fileSourceDetails(String nodeId) {
+        return fileSources(nodeId).stream()
+                .map(path -> new MessageFileSource("", path, "", "", "", 0L, 0L))
+                .toList();
+    }
+
+    /** 发送时同时记录文件来源快照；默认实现退化为仅记录路径。 */
+    default void createPendingTurnWithSources(ChatMessage user, ChatMessage assistant,
+                                              ChatRequestRecord request, List<ContextReference> references) {
+        List<String> paths = references == null ? List.of() : references.stream()
+                .filter(ref -> ref.targetType() == com.sprig.domain.ReferenceTargetType.FILE)
+                .map(ContextReference::targetRef).distinct().toList();
+        createPendingTurn(user, assistant, request, paths);
+    }
 
     void prepareRetryTurn(String requestId, String assistantMessageId, RequestStatus status);
 
