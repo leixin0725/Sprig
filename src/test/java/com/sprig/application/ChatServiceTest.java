@@ -3,6 +3,8 @@ package com.sprig.application;
 import com.sprig.domain.AppSettings;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.MessageRole;
+import com.sprig.domain.ModelCatalog;
+import com.sprig.persistence.SqliteSettingsRepository;
 import com.sprig.domain.RequestStatus;
 import com.sprig.domain.TopicNode;
 import com.sprig.domain.Workspace;
@@ -113,6 +115,43 @@ class ChatServiceTest {
             assertEquals("回复B", msgRepo.findByNodeId(nodeB.id()).getLast().content());
             assertTrue(terminalLog.contains(nodeA.id() + ":回复A"));
             assertTrue(terminalLog.contains(nodeB.id() + ":回复B"));
+        }
+    }
+
+    @Test
+    void timeoutRetryUsesCurrentWorkspaceEndpointAndKeepsOneUserMessage() throws Exception {
+        DatabaseManager db = new DatabaseManager(tempDir.resolve("timeout.db"));
+        db.initializeSchema();
+        var repo = new SqliteWorkspaceRepository(db);
+        var workspaces = new WorkspaceService(repo, new SqliteNodeRepository(db), new NioWorkspaceStorage(tempDir));
+        Workspace workspace = workspaces.createWorkspace("超时重试");
+        String root = workspaces.getOrEnsureRootNode(workspace).id();
+        SettingsService settings = new SettingsService(new SqliteSettingsRepository(db));
+        var first = settings.catalog().effective(null);
+        var defaults = first.settings();
+        var second = new ModelCatalog.Profile("second", "备用", new AppSettings(defaults.provider(),
+                "https://second.invalid", defaults.modelId(), "", defaults.theme()));
+        settings.updateSettings(new ModelCatalog(List.of(first, second), first.id(), java.util.Map.of()));
+        settings.select(workspace.id(), second.id());
+        var calls = new CopyOnWriteArrayList<String>();
+        var done = new java.util.concurrent.LinkedBlockingQueue<RequestStatus>();
+        ModelClient client = (request, delta, tools, finish) -> {
+            calls.add(request.settings().effectiveBaseUrl());
+            RequestStatus status = calls.size() == 1 ? RequestStatus.FAILED : RequestStatus.COMPLETED;
+            finish.accept(status == RequestStatus.FAILED ? new ModelClient.ModelTerminal(status, "", "模型请求超时")
+                    : new ModelClient.ModelTerminal(status, "完成", null));
+            done.add(status);
+            return () -> {};
+        };
+        try (var chat = new ChatService(new SqliteMessageRepository(db), repo, client, null, null, null, settings)) {
+            String request = chat.sendMessage(workspace.id(), root, "问题", List.of());
+            settings.select(workspace.id(), null);
+            assertEquals(RequestStatus.FAILED, done.poll(3, TimeUnit.SECONDS));
+            chat.retryRequest(workspace.id(), root, request);
+            assertEquals(RequestStatus.COMPLETED, done.poll(3, TimeUnit.SECONDS));
+            assertEquals(List.of("https://second.invalid", defaults.effectiveBaseUrl()), calls);
+            assertEquals(2, chat.loadMessages(root).size());
+            assertEquals("完成", chat.loadMessages(root).getLast().content());
         }
     }
 

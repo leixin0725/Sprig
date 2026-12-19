@@ -38,6 +38,7 @@ public final class ChatService implements AutoCloseable {
     private final ToolExecutorPort toolExecutor;
     private final ContextAssemblyService contextAssemblyService;
     private final UsageRepository usageRepository;
+    private final SettingsService settingsService;
     private final ExecutorService executor;
     private final ConcurrentHashMap<String, Set<Runnable>> subscriptions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> persistenceErrors = new ConcurrentHashMap<>();
@@ -72,6 +73,13 @@ public final class ChatService implements AutoCloseable {
     public ChatService(MessageRepository messageRepository, WorkspaceRepository workspaceRepository,
                        ModelClient modelClient, ToolExecutorPort toolExecutor,
                        ContextAssemblyService contextAssemblyService, UsageRepository usageRepository) {
+        this(messageRepository, workspaceRepository, modelClient, toolExecutor, contextAssemblyService, usageRepository, null);
+    }
+
+    public ChatService(MessageRepository messageRepository, WorkspaceRepository workspaceRepository,
+                       ModelClient modelClient, ToolExecutorPort toolExecutor, ContextAssemblyService contextAssemblyService,
+                       UsageRepository usageRepository, SettingsService settingsService) {
+        this.settingsService = settingsService;
         this.usageRepository = usageRepository;
         this.messageRepository = Objects.requireNonNull(messageRepository, "messageRepository must not be null");
         this.workspaceRepository = Objects.requireNonNull(workspaceRepository, "workspaceRepository must not be null");
@@ -159,7 +167,7 @@ public final class ChatService implements AutoCloseable {
 
     public String sendMessage(String workspaceId, String nodeId, String rawContent,
                               List<ContextReference> references, ChatStreamListener listener) {
-        return sendMessage(workspaceId, nodeId, rawContent, references, listener, null);
+        return sendMessage(workspaceId, nodeId, rawContent, references, listener, snapshot(workspaceId));
     }
 
     public String sendMessage(String workspaceId, String nodeId, String rawContent,
@@ -170,6 +178,10 @@ public final class ChatService implements AutoCloseable {
         } finally {
             starting.remove(nodeId);
         }
+    }
+
+    private AppSettings snapshot(String workspaceId) {
+        return settingsService == null ? null : settingsService.effective(workspaceId);
     }
 
     private void reserveNode(String nodeId) {
@@ -225,7 +237,7 @@ public final class ChatService implements AutoCloseable {
     }
 
     public String retryRequest(String workspaceId, String nodeId, String requestId, ChatStreamListener listener) {
-        return retryRequest(workspaceId, nodeId, requestId, listener, null);
+        return retryRequest(workspaceId, nodeId, requestId, listener, snapshot(workspaceId));
     }
 
     public String retryRequest(String workspaceId, String nodeId, String requestId, ChatStreamListener listener, AppSettings settings) {
