@@ -30,6 +30,7 @@ class SettingsServiceTest {
         SettingsService service = new SettingsService(new SqliteSettingsRepository(db));
         AppSettings initial = service.getSettings();
         assertEquals(ModelProviderPreset.DEEPSEEK, initial.provider());
+        assertEquals(30, initial.maxToolRounds());
         assertEquals(AppTheme.LIGHT, initial.theme());
 
         AtomicReference<AppSettings> notified = new AtomicReference<>();
@@ -40,7 +41,7 @@ class SettingsServiceTest {
                 "https://example.invalid/v1",
                 "custom-model-1",
                 "sk-test-local-only",
-                AppTheme.DARK
+                AppTheme.DARK, 100, 0, null, 12
         );
         service.updateSettings(updated);
 
@@ -53,6 +54,7 @@ class SettingsServiceTest {
         assertEquals("custom-model-1", reloaded.modelId());
         assertEquals("sk-test-local-only", reloaded.apiKey());
         assertEquals(AppTheme.DARK, reloaded.theme());
+        assertEquals(12, reloaded.maxToolRounds());
     }
 
     @Test

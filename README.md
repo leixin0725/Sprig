@@ -86,7 +86,7 @@ Sprig/
 - **引用与上下文构建**（[ReferenceService.java](src/main/java/com/sprig/application/ReferenceService.java)、[ContextAssemblyService.java](src/main/java/com/sprig/application/ContextAssemblyService.java)）：支持话题、文件和单条消息的固定或单次临时引用，按预算（`12000` 字符）与短文件阈值（`2500` 字符）混合加载，执行来源去重并生成 [RequestInspection](src/main/java/com/sprig/domain/RequestInspection.java)。
 
 ### `model` 与 `tools`
-- **多提供商模型适配与受限工具循环**（[LangChain4jModelClient.java](src/main/java/com/sprig/model/LangChain4jModelClient.java)）：通过 [SettingsService.java](src/main/java/com/sprig/application/SettingsService.java) 管理 SQLite 中的具名配置，旧版单套设置首次加载时迁移为全局默认。每次提交或重试时固定本轮配置，流式回复和工具循环共用该快照。配置包括模型提供商（支持 DeepSeek、OpenAI、通义千问及自定义 OpenAI 兼容端点）、Base URL、模型名与 API Key（留空时回退环境变量），单轮最多 `6` 次工具迭代、总超时 `90s`。
+- **多提供商模型适配与受限工具循环**（[LangChain4jModelClient.java](src/main/java/com/sprig/model/LangChain4jModelClient.java)）：通过 [SettingsService.java](src/main/java/com/sprig/application/SettingsService.java) 管理 SQLite 中的具名配置，旧版单套设置首次加载时迁移为全局默认。每次提交或重试时固定本轮配置，流式回复和工具循环共用该快照。配置包括模型提供商（支持 DeepSeek、OpenAI、通义千问及自定义 OpenAI 兼容端点）、Base URL、模型名与 API Key（留空时回退环境变量），每个模型配置可在设置中调整「工具调用轮数上限」（正整数，默认 `30`，旧配置自动沿用默认值）。一次模型回复中的多个工具调用只计一轮。总超时仍为 `90s`。聊天区会显示截断原因，区分工具轮数用尽和模型输出长度超限。
 - **工具集**（[AgentToolRegistry.java](src/main/java/com/sprig/tools/AgentToolRegistry.java)）：提供 `list_workspace_files`、`read_workspace_file`、`write_workspace_file`、`delete_workspace_file`、`search_workspace`、`mutate_workspace_document`、`read_node_messages` 与 `propose_branch`（结果上限 `6000` 字符；文档读取以续读游标替代盲目截断）。常用文件的格式分派、读取/检索/变更协议、安全边界与验证记录见[常用文件支持](docs/common-files.md)。
 
 ### `ui`

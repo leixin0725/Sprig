@@ -15,6 +15,13 @@ class ChatTimelineTest {
     private final ChatMessage question = new ChatMessage("question", "node", "request", MessageRole.USER,
             "请分析附件", RequestStatus.COMPLETED, null, Instant.now());
 
+    @Test void showsEscapedTruncationReason() {
+        var truncated = new ChatMessage("answer", "node", "request", MessageRole.ASSISTANT,
+                "", RequestStatus.TRUNCATED, "已达到工具调用上限（8 轮）<script>", Instant.now());
+        String html = timeline.html(List.of(truncated), List.of(), "", false);
+        assertTrue(html.contains("回复已截断 · 已达到工具调用上限（8 轮）&lt;script&gt;"));
+    }
+
     @Test void separatesToolsAtTextAndSuggestionsAndEscapesPreviews() {
         var suggestion = new BranchSuggestion("proposal", "ws", "node", "建议", "", "测试");
         var events = List.of(tool(1, 2), tool(2, 2), tool(3, 4),

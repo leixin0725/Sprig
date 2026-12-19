@@ -62,7 +62,7 @@ public final class SqliteSettingsRepository implements SettingsRepository {
                     AppSettings settings = new AppSettings(ModelProviderPreset.fromName(rs.getString("provider")),
                             rs.getString("base_url"), rs.getString("model_id"), rs.getString("api_key"),
                             AppTheme.fromName(values.get(KEY_THEME)), parseInt(values.get(KEY_ZOOM), AppSettings.DEFAULT_ZOOM),
-                            rs.getInt("context_window"), vision);
+                            rs.getInt("context_window"), vision, rs.getInt("max_tool_rounds"));
                     profiles.add(new Profile(rs.getString("id"), rs.getString("name"), settings));
                 }
             }
@@ -148,11 +148,11 @@ public final class SqliteSettingsRepository implements SettingsRepository {
     private void saveProfile(Connection conn, Profile profile) throws SQLException {
         // REPLACE 会触发外键级联删除，使编辑配置意外清除工作区选择。
         try (PreparedStatement stmt = conn.prepareStatement("""
-                INSERT INTO model_profiles(id,name,provider,base_url,model_id,api_key,context_window,vision_capable)
-                VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                INSERT INTO model_profiles(id,name,provider,base_url,model_id,api_key,context_window,vision_capable,max_tool_rounds)
+                VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                 name=excluded.name, provider=excluded.provider, base_url=excluded.base_url,
                 model_id=excluded.model_id, api_key=excluded.api_key, context_window=excluded.context_window,
-                vision_capable=excluded.vision_capable
+                vision_capable=excluded.vision_capable, max_tool_rounds=excluded.max_tool_rounds
                 """)) {
             AppSettings settings = profile.settings();
             stmt.setString(1, profile.id());
@@ -162,6 +162,7 @@ public final class SqliteSettingsRepository implements SettingsRepository {
             stmt.setString(5, settings.modelId());
             stmt.setString(6, settings.apiKey());
             stmt.setInt(7, settings.contextWindowOverride());
+            stmt.setInt(9, settings.maxToolRounds());
             if (settings.visionCapable() == null) {
                 stmt.setNull(8, java.sql.Types.INTEGER);
             } else {

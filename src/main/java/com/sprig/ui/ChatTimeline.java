@@ -173,11 +173,16 @@ final class ChatTimeline {
         return switch (m.status()) {
             case PENDING, STREAMING -> "生成中…";
             case CANCELLED -> "已取消";
-            case TRUNCATED -> "回复已截断";
-            case INTERRUPTED -> "上次请求已中断";
+            case TRUNCATED -> statusWithReason("回复已截断", m);
+            case INTERRUPTED -> statusWithReason("上次请求已中断", m);
             case FAILED -> "请求失败 " + escape(m.errorMessage());
             default -> "";
         };
+    }
+
+    private static String statusWithReason(String label, ChatMessage message) {
+        String reason = message.errorMessage();
+        return reason == null || reason.isBlank() ? label : label + " · " + escape(reason);
     }
 
     private static String escape(String text) {

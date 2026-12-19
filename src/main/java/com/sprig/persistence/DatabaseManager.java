@@ -149,7 +149,7 @@ public final class DatabaseManager {
                     """);
             ensureForkKind(stmt);
             ensureSourceColumns(stmt);
-            ensureModelVisionColumn(stmt);
+            ensureModelProfileColumns(stmt);
             createChatEvents(stmt);
             createModelUsage(stmt);
             createMessageFileMetadata(stmt);
@@ -224,16 +224,22 @@ public final class DatabaseManager {
         }
     }
 
-    /** 模型配置可显式声明是否支持图片输入；NULL 表示按模型名自动判断。 */
-    private static void ensureModelVisionColumn(Statement stmt) throws SQLException {
+    private static void ensureModelProfileColumns(Statement stmt) throws SQLException {
+        boolean hasVision = false;
+        boolean hasToolRounds = false;
         try (var columns = stmt.executeQuery("PRAGMA table_info(model_profiles)")) {
             while (columns.next()) {
-                if ("vision_capable".equals(columns.getString("name"))) {
-                    return;
-                }
+                String name = columns.getString("name");
+                hasVision |= "vision_capable".equals(name);
+                hasToolRounds |= "max_tool_rounds".equals(name);
             }
         }
-        stmt.execute("ALTER TABLE model_profiles ADD COLUMN vision_capable INTEGER");
+        // 旧配置的视觉能力留空，继续按模型名自动判断。
+        if (!hasVision) stmt.execute("ALTER TABLE model_profiles ADD COLUMN vision_capable INTEGER");
+        if (!hasToolRounds) {
+            stmt.execute("ALTER TABLE model_profiles ADD COLUMN max_tool_rounds INTEGER NOT NULL DEFAULT "
+                    + com.sprig.domain.AppSettings.DEFAULT_MAX_TOOL_ROUNDS);
+        }
     }
 
     /** 消息来源快照独立于 message_files，继续保留旧消息的纯路径兼容。 */

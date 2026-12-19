@@ -13,7 +13,8 @@ public record AppSettings(
         AppTheme theme,
         int zoomPercent,
         int contextWindowOverride,
-        Boolean visionCapable
+        Boolean visionCapable,
+        int maxToolRounds
 ) {
 
     public static final int DEFAULT_ZOOM = 100;
@@ -32,7 +33,16 @@ public record AppSettings(
         this(provider, baseUrl, modelId, apiKey, theme, zoomPercent, contextWindowOverride, null);
     }
 
+    public static final int DEFAULT_MAX_TOOL_ROUNDS = 30;
+
+    public AppSettings(ModelProviderPreset provider, String baseUrl, String modelId, String apiKey,
+                       AppTheme theme, int zoomPercent, int contextWindowOverride, Boolean visionCapable) {
+        this(provider, baseUrl, modelId, apiKey, theme, zoomPercent, contextWindowOverride, visionCapable,
+                DEFAULT_MAX_TOOL_ROUNDS);
+    }
+
     public AppSettings {
+        if (maxToolRounds < 1) throw new IllegalArgumentException("工具调用轮数上限必须为正整数");
         if (contextWindowOverride < 0) throw new IllegalArgumentException("上下文窗口不能为负数");
         if (zoomPercent < 80 || zoomPercent > 150) zoomPercent = DEFAULT_ZOOM;
         provider = provider == null ? ModelProviderPreset.DEEPSEEK : provider;
@@ -112,7 +122,7 @@ public record AppSettings(
 
     public AppSettings withTheme(AppTheme nextTheme) {
         return new AppSettings(provider, baseUrl, modelId, apiKey, Objects.requireNonNull(nextTheme),
-                zoomPercent, contextWindowOverride, visionCapable);
+                zoomPercent, contextWindowOverride, visionCapable, maxToolRounds);
     }
 
     /**
@@ -140,6 +150,6 @@ public record AppSettings(
     }
 
     public AppSettings withVision(Boolean next) {
-        return new AppSettings(provider, baseUrl, modelId, apiKey, theme, zoomPercent, contextWindowOverride, next);
+        return new AppSettings(provider, baseUrl, modelId, apiKey, theme, zoomPercent, contextWindowOverride, next, maxToolRounds);
     }
 }

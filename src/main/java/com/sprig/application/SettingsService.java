@@ -84,7 +84,7 @@ public final class SettingsService {
                 effectiveUrl,
                 next.effectiveModelId(),
                 next.apiKey(),
-                appearance.theme(), appearance.zoomPercent(), next.contextWindowOverride(), next.visionCapable()
+                appearance.theme(), appearance.zoomPercent(), next.contextWindowOverride(), next.visionCapable(), next.maxToolRounds()
         );
     }
 

@@ -52,7 +52,6 @@ public final class LangChain4jModelClient implements ModelClient {
 
     public static final String DEFAULT_BASE_URL = "https://api.deepseek.com";
     public static final String DEFAULT_MODEL_ID = "deepseek-chat";
-    public static final int MAX_TOOL_ROUNDS = 6;
     public static final Duration MAX_TURN_DURATION = Duration.ofSeconds(90);
 
     private final Supplier<AppSettings> settingsSupplier;
@@ -155,7 +154,7 @@ public final class LangChain4jModelClient implements ModelClient {
         int inputTokens = 0;
         int outputTokens = 0;
 
-        for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
+        for (int round = 0; round < settings.maxToolRounds(); round++) {
             if (cancelled.get()) {
                 return;
             }
@@ -283,7 +282,7 @@ public final class LangChain4jModelClient implements ModelClient {
                 onTerminal.accept(new ModelTerminal(
                         RequestStatus.TRUNCATED,
                         fullAnswer.toString(),
-                        "输出达到模型长度上限（TRUNCATED）",
+                        "已达到模型单次输出长度上限。请发送“继续”或要求分段回答。",
                         List.copyOf(executedTools),
                         List.copyOf(branchSuggestions),
                         metrics(modelCalls, inputTokens, outputTokens, startNanos)));
@@ -302,7 +301,7 @@ public final class LangChain4jModelClient implements ModelClient {
         onTerminal.accept(new ModelTerminal(
                 RequestStatus.TRUNCATED,
                 fullAnswer.toString(),
-                "达到单轮工具调用上限（" + MAX_TOOL_ROUNDS + " 轮），请继续提问或精简任务",
+                "已达到本次请求的工具调用上限（" + settings.maxToolRounds() + " 轮）。请发送“继续”或在设置中提高上限。",
                 List.copyOf(executedTools),
                 List.copyOf(branchSuggestions),
                 metrics(modelCalls, inputTokens, outputTokens, startNanos)));

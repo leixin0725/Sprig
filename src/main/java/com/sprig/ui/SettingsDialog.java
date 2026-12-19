@@ -62,6 +62,7 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
     private final ComboBox<ModelProviderPreset> cmbProvider = new ComboBox<>();
     private final TextField txtBaseUrl = new TextField();
     private final TextField txtModelId = new TextField();
+    private final TextField txtToolRounds = new TextField();
     private final TextField txtWindow = new TextField();
     private final PasswordField txtApiKeyHidden = new PasswordField();
     private final TextField txtApiKeyVisible = new TextField();
@@ -225,10 +226,14 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
         grid.add(new Label("API Key:"), 0, 6);
         grid.add(keyRow, 1, 6);
         grid.add(lblKeyHint, 1, 7);
-        grid.add(new Label("界面主题:"), 0, 8);
-        grid.add(cmbTheme, 1, 8);
-        grid.add(new Label("全局缩放:"), 0, 9);
-        grid.add(cmbZoom, 1, 9);
+        txtToolRounds.setId("txtToolRounds");
+        txtToolRounds.setPromptText("留空恢复默认值（" + AppSettings.DEFAULT_MAX_TOOL_ROUNDS + " 轮）");
+        grid.add(new Label("工具调用轮数上限:"), 0, 8);
+        grid.add(txtToolRounds, 1, 8);
+        grid.add(new Label("界面主题:"), 0, 9);
+        grid.add(cmbTheme, 1, 9);
+        grid.add(new Label("全局缩放:"), 0, 10);
+        grid.add(cmbZoom, 1, 10);
 
         GridPane.setHgrow(cmbProvider, Priority.ALWAYS);
         GridPane.setHgrow(txtBaseUrl, Priority.ALWAYS);
@@ -271,6 +276,7 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
         txtBaseUrl.setText(settings.effectiveBaseUrl());
         txtModelId.setText(settings.effectiveModelId());
         txtApiKeyHidden.setText(settings.apiKey());
+        txtToolRounds.setText(Integer.toString(settings.maxToolRounds()));
         txtWindow.setText(settings.contextWindowOverride() == 0 ? "" : Integer.toString(settings.contextWindowOverride()));
         cmbVision.setValue(VisionOption.from(settings.visionCapable()));
         loading = false;
@@ -336,7 +342,7 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
             AppSettings settings = profile.settings();
             return new Profile(profile.id(), profile.name(), new AppSettings(settings.provider(), settings.baseUrl(),
                     settings.modelId(), settings.apiKey(), cmbTheme.getValue(), cmbZoom.getValue(),
-                    settings.contextWindowOverride(), settings.visionCapable()));
+                    settings.contextWindowOverride(), settings.visionCapable(), settings.maxToolRounds()));
         }).toList();
         return new ModelCatalog(updated, defaultId, original.overrides());
     }
@@ -416,6 +422,11 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
         if (model.isBlank()) {
             return "模型名称不能为空。";
         }
+        try {
+            if (toolRounds() <= 0) return "工具调用轮数上限必须为正整数。";
+        } catch (NumberFormatException ex) {
+            return "请输入有效的工具调用轮数，或留空恢复默认值。";
+        }
         if (!txtWindow.getText().isBlank()) {
             try {
                 if (windowOverride() <= 0) return "上下文窗口必须为正整数。";
@@ -424,6 +435,11 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
             }
         }
         return null;
+    }
+
+    private int toolRounds() {
+        String value = txtToolRounds.getText().strip();
+        return value.isBlank() ? AppSettings.DEFAULT_MAX_TOOL_ROUNDS : Integer.parseInt(value);
     }
 
     private int windowOverride() {
@@ -437,7 +453,7 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
                 txtBaseUrl.getText(),
                 txtModelId.getText(),
                 txtApiKeyHidden.getText(),
-                cmbTheme.getValue(), cmbZoom.getValue(), windowOverride(), selectedVision()
+                cmbTheme.getValue(), cmbZoom.getValue(), windowOverride(), selectedVision(), toolRounds()
         );
     }
 
