@@ -37,7 +37,7 @@ flowchart TB
 ```text
 Sprig/
 ├── pom.xml                                # 单工程 Maven 构建（JDK 21 类路径）
-├── DECISIONS.md                           # 关键架构决策（D01–D06、D08–D09；D07 已迁出）
+├── DECISIONS.md                           # 关键架构决策（D01–D06、D08–D10；D07 已迁出）
 ├── AGENTS.md                              # 工程开发约定
 ├── DOCUMENTATION.md                       # 文档管理项目 Skill 的迁移入口
 ├── docs/_working/                         # 基线需求、技术选型与阶段计划
