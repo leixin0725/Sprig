@@ -11,6 +11,13 @@ import java.util.Locale;
 
 /** 文件列表、来源 chip 与摘要共用的纯展示规则：图标、类型、大小、状态文案与定位文本。 */
 final class FilePresentation {
+    static javafx.scene.control.Label pdfNotice() {
+        var label = new javafx.scene.control.Label("发送后，当前模型可按需读取 PDF 文字和页面图片");
+        label.getStyleClass().add("muted-label");
+        label.setWrapText(true);
+        return label;
+    }
+
     static final String STALE_LABEL = "版本已变化";
     static final String MISSING_LABEL = "不可用";
     private static final int EXCERPT_LIMIT = 96;

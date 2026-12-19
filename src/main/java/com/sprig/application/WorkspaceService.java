@@ -119,7 +119,7 @@ public final class WorkspaceService {
                         : new ContextReference("tmp-" + UUID.randomUUID(), rootId, ReferenceTargetType.FILE,
                                 entry.relativePath(), entry.name(), ReferenceScope.TEMPORARY, Instant.now(),
                                 detail.location(), detail.excerpt(), detail.version().sha256(),
-                                detail.version().modifiedMillis(), detail.version().sizeBytes()));
+                                detail.version().modifiedMillis(), detail.version().sizeBytes(), workspace.id()));
             } catch (RuntimeException ex) {
                 failures.add(source.getFileName() + "（" + ex.getMessage() + "）");
             }

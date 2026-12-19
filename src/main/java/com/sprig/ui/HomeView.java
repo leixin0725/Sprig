@@ -23,6 +23,7 @@ final class HomeView extends ScrollPane {
     private final MainWindow window;
     private final WorkspaceService workspaces;
     private final MessageInput editor;
+    private final Label pdfNotice = FilePresentation.pdfNotice();
     private final Set<Path> attachments = new LinkedHashSet<>();
     private final VBox rows = new VBox(4);
     private final Button retry = new Button("重新打开");
@@ -147,8 +148,17 @@ final class HomeView extends ScrollPane {
         chip.getChildren().add(Icons.button("x", "移除附件", () -> {
             attachments.remove(path);
             editor.chips.getChildren().remove(chip);
+            refreshPdfNotice();
         }));
         editor.chips.getChildren().add(chip);
+        refreshPdfNotice();
+    }
+
+    private void refreshPdfNotice() {
+        editor.chips.getChildren().remove(pdfNotice);
+        if (attachments.stream().anyMatch(p -> p.toString().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf"))) {
+            editor.chips.getChildren().add(pdfNotice);
+        }
     }
 
     private void submit(String text) {

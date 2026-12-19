@@ -49,7 +49,7 @@ final class Composer extends MessageInput {
                 Platform.runLater(this::choose);
             }
         });
-        FileTransfer.install(w, this, this::referenceFile, this::referenceFile);
+        FileTransfer.install(w, this, file -> referenceFile(file, false), file -> referenceFile(file, true));
         refreshPinned();
         redraw();
         update();
@@ -109,12 +109,17 @@ final class Composer extends MessageInput {
     }
 
     void add(ReferenceTargetType type, String target, String label, boolean fixed, SourceDetail detail) {
+        add(type, target, label, fixed, detail, false);
+    }
+
+    private void add(ReferenceTargetType type, String target, String label, boolean fixed, SourceDetail detail,
+                     boolean uploaded) {
         if (archived || disposed) return;
         if (fixed) {
             w.tasks.run(() -> w.references.pinReference(key.id(), type, target, label, detail), r -> refreshPinned());
         } else if (draft.refs.stream().noneMatch(r -> r.targetType() == type && r.targetRef().equals(target))) {
-            draft.refs.add(temporaryReference("tmp-" + UUID.randomUUID(), key.id(), type, target, label,
-                    Instant.now(), detail));
+            var ref = temporaryReference("tmp-" + UUID.randomUUID(), key.id(), type, target, label, Instant.now(), detail);
+            draft.refs.add(uploaded ? ref.asUpload(key.workspace()) : ref);
             redraw();
             w.changed();
         }
@@ -141,6 +146,9 @@ final class Composer extends MessageInput {
         chips.getChildren().clear();
         pinned.forEach(this::chip);
         draft.refs.forEach(this::chip);
+        if (draft.refs.stream().anyMatch(ContextReference::uploadedPdf)) {
+            chips.getChildren().add(FilePresentation.pdfNotice());
+        }
         chips.setManaged(!chips.getChildren().isEmpty());
     }
 
@@ -262,16 +270,20 @@ final class Composer extends MessageInput {
     }
 
     private void attach() {
-        FileTransfer.choose(w, this::referenceFile);
+        FileTransfer.choose(w, file -> referenceFile(file, true));
     }
 
-    private void referenceFile(WorkspaceFileService.WorkspaceFileEntry file) {
+    private void referenceFile(WorkspaceFileService.WorkspaceFileEntry file, boolean uploaded) {
         if (!key.workspace().equals(w.workspace())) return;
-        addFileReference(file.relativePath(), file.name(), false);
+        addFileReference(file.relativePath(), file.name(), false, uploaded);
     }
 
     /** 常用文件先取来源快照再落引用；读取失败不阻止添加，仅退化为无快照旧引用。 */
     void addFileReference(String path, String label, boolean fixed) {
+        addFileReference(path, label, fixed, false);
+    }
+
+    private void addFileReference(String path, String label, boolean fixed, boolean uploaded) {
         if (archived || disposed || !key.workspace().equals(w.workspace())) return;
         if (WorkspaceFileService.isSupportedTextFile(path) || w.documents == null) {
             add(FILE, path, label, fixed, null);
@@ -280,7 +292,7 @@ final class Composer extends MessageInput {
         String ws = key.workspace();
         w.tasks.run(() -> sourceDetail(ws, path), detail -> {
             if (disposed || !ws.equals(w.workspace()) || !ws.equals(key.workspace())) return;
-            add(FILE, path, label, fixed, detail);
+            add(FILE, path, label, fixed, detail, uploaded);
         });
     }
 

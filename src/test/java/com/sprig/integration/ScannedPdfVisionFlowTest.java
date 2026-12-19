@@ -85,6 +85,15 @@ class ScannedPdfVisionFlowTest {
 
     @Test
     void sendsScannedPageImageOnlyAfterPermissionAndOnlyAfterToolResults() throws Exception {
+        verifyScan(false);
+    }
+
+    @Test
+    void uploadedFirstMessageIncludesImagesWithoutPermissionCallback() throws Exception {
+        verifyScan(true);
+    }
+
+    private void verifyScan(boolean uploaded) throws Exception {
         DatabaseManager db = new DatabaseManager(tempDir.resolve("vision-flow.db"));
         db.initializeSchema();
         var wsRepo = new SqliteWorkspaceRepository(db);
@@ -92,20 +101,22 @@ class ScannedPdfVisionFlowTest {
         var msgRepo = new SqliteMessageRepository(db);
         var refRepo = new SqliteReferenceRepository(db);
         var storage = new NioWorkspaceStorage(tempDir);
-        WorkspaceService workspaces = new WorkspaceService(wsRepo, nodeRepo, storage);
-        Workspace ws = workspaces.createWorkspace("扫描页识别");
-        TopicNode root = workspaces.getOrEnsureRootNode(ws);
-
         Path external = tempDir.resolve("扫描页.pdf");
         createScannedPdf(external);
         WorkspaceFileService files = new WorkspaceFileService(wsRepo, nodeRepo, storage);
         DocumentService documents = new DocumentService(new LibraryDocumentEngine(), files);
         files.attachDocumentService(documents);
-        var entry = files.importFile(ws.id(), "files", external);
-        assertEquals("files/扫描页.pdf", entry.relativePath());
-        SourceDetail detail = documents.sourceDetail(ws.id(), entry.relativePath());
-        ContextReference ref = new ContextReference("tmp-1", root.id(), ReferenceTargetType.FILE,
-                entry.relativePath(), entry.name(), ReferenceScope.TEMPORARY, Instant.now(),
+        WorkspaceService workspaces = new WorkspaceService(wsRepo, nodeRepo, storage, documents);
+        var first = workspaces.prepareFirstMessage(List.of(external), files);
+        assertTrue(first.failures().isEmpty());
+        Workspace ws = first.workspace();
+        TopicNode root = workspaces.getOrEnsureRootNode(ws);
+        ContextReference attachment = first.references().getFirst();
+        assertTrue(attachment.uploadedPdf());
+        assertEquals("files/扫描页.pdf", attachment.targetRef());
+        SourceDetail detail = documents.sourceDetail(ws.id(), attachment.targetRef());
+        ContextReference ref = uploaded ? attachment : new ContextReference("tmp-1", root.id(), ReferenceTargetType.FILE,
+                attachment.targetRef(), attachment.displayLabel(), ReferenceScope.TEMPORARY, Instant.now(),
                 detail.location(), detail.excerpt(), detail.version().sha256(),
                 detail.version().modifiedMillis(), detail.version().sizeBytes());
 
@@ -192,14 +203,18 @@ class ScannedPdfVisionFlowTest {
         }
         assertEquals(RequestStatus.COMPLETED, status.get());
         assertEquals(3, round.get());
-        assertEquals(1, permissions.size());
-        VisualAccessRequest request = permissions.getFirst();
-        assertEquals("files/扫描页.pdf", request.path());
-        assertEquals(DocumentFormat.PDF, request.format());
-        assertEquals("page:1", request.location());
-        assertEquals("https://vision.invalid/v1", request.endpoint());
-        assertEquals("gpt-4o-mini", request.model());
-        assertEquals(Integer.parseInt("4"), request.maxImages());
+        if (uploaded) {
+            assertTrue(permissions.isEmpty(), "本轮主动上传的 PDF 不应再次弹窗");
+        } else {
+            assertEquals(1, permissions.size());
+            VisualAccessRequest request = permissions.getFirst();
+            assertEquals("files/扫描页.pdf", request.path());
+            assertEquals(DocumentFormat.PDF, request.format());
+            assertEquals("page:1", request.location());
+            assertEquals("https://vision.invalid/v1", request.endpoint());
+            assertEquals("gpt-4o-mini", request.model());
+            assertEquals(Integer.parseInt("4"), request.maxImages());
+        }
         RequestInspection inspection = inspectionRef.get();
         assertNotNull(inspection);
         assertEquals(2, inspection.toolCalls().size());

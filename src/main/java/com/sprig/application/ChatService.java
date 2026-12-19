@@ -355,7 +355,7 @@ public final class ChatService implements AutoCloseable {
                         assembled == null ? 0 : assembled.sources().stream()
                                 .filter(source -> !source.sourceKey().startsWith("history:"))
                                 .mapToInt(com.sprig.domain.ContextSourceReport::charsUsed).sum(), settings,
-                        visualAccess(active, settings));
+                        visualAccess(active, settings, refs));
                 ModelClient.ModelExecution execution = modelClient.streamChat(
                         turnRequest,
                         delta -> handleDelta(active, delta),
@@ -374,9 +374,13 @@ public final class ChatService implements AutoCloseable {
         });
     }
 
-    private VisualAccessBroker visualAccess(ChatActiveRequest active, AppSettings settings) {
+    private VisualAccessBroker visualAccess(ChatActiveRequest active, AppSettings settings,
+                                            List<ContextReference> refs) {
+        var uploads = refs.stream().filter(ContextReference::uploadedPdf)
+                .filter(ref -> active.workspaceId.equals(ref.uploadWorkspaceId()) && active.nodeId.equals(ref.nodeId()))
+                .toList();
         return VisualAccessCoordinator.bind(active.listener, settings,
-                () -> active.cancelled.get() || active.finished.get(), active.requestId);
+                () -> active.cancelled.get() || active.finished.get(), active.requestId, uploads);
     }
 
     private void handleDelta(ChatActiveRequest active, String delta) {

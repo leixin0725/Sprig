@@ -125,11 +125,12 @@
 
 - 仅使用本轮已配置模型；不捆绑 OCR/权重/推理服务，不自动切换提供商。`AppSettings.supportsVision()` 对常见模型名自动判断（DeepSeek 文本模型默认不支持、OpenAI `gpt-4o/4.1/5` 系列、Qwen VL/Omni、自定义端点中的 vision/vl/omni/gemini/claude 等），也可在模型设置中显式设为“支持图片输入/不支持图片输入”（`Boolean visionCapable`，NULL 为自动）。
 - Agent 先利用文字与检索，再根据任务主动调用 `read_workspace_file(mode="visual", location=...)` 核对必要内容。页码、批次与续读由 Agent 决定。对全文任务，文字范围读完仍需检查影响答案的缺失项。
-- 首次申请发送 PDF 页面时，弹窗显示模型、端点、文件、每批上限及可能涉及全篇的范围。用户允许或拒绝后，同一请求内相同工作区、节点、路径与版本复用该决定。主动附件也需明确许可。不同轮次、文件版本和其他格式仍须单独确认。关闭、超时或视图释放不发送图片。
+- 主页或工作区输入框通过附件按钮、外部拖放上传 PDF 时，发送区域显示文字与页面图片的使用说明。点击发送即授权当前模型按需读取随消息提交的 PDF，无须另行弹窗。草稿只保存上传来源和版本，发送时按工作区、话题、路径及 SHA-256 核对。无版本快照或来源不明的旧草稿不自动授权。
+- Agent 自行发现、从工作区拖入或手动引用的 PDF，以及固定引用、内容已变化的附件和未重新附带文件的重试，首次发送页面图片仍须确认。弹窗说明模型、端点、文件和范围，允许或拒绝后仅在该请求内对同一文件版本复用决定。其他格式仍按原规则确认。关闭、超时或视图释放不发送图片。
 - 工具取得许可后渲染，核对 PDF 内容版本，版本变化则不提交图片。单次默认最多 4 张（上限 6），每图 ≤4,000,000 像素（上限 12,000,000），总字节 ≤12 MiB（上限 24 MiB），转换为 PNG。
 - [VisualContext](../src/main/java/com/sprig/model/VisualContext.java) 按来源位置、版本与尺寸在同一轮消息内复用 PDF 页面，避免重复附图。已有图片可能随历史消息重新计费。重复工具请求仍可能触发本地渲染。
 - 工具结果只含短文本；模型循环在**所有工具响应按 ID 配对之后**追加一条带来源的 `UserMessage`（说明不可信文档数据、位置、像素尺寸、提示不确定字符）。不把图片字节写入工具结果、日志、SQLite、检索缓存或长期文件。
-- 默认不发送图片；用户拒绝/模型不支持时模块返回已掌握文字证据并仅说明影响结论的缺失；数字、正负号、上下标与图形趋势不能凭不可靠识别直接改表或重建原始数据。
+- 无有效授权不发送图片；用户拒绝/模型不支持时模块返回已掌握文字证据并仅说明影响结论的缺失；数字、正负号、上下标与图形趋势不能凭不可靠识别直接改表或重建原始数据。
 
 ## 界面与来源
 
@@ -137,7 +138,7 @@
 - **左栏/快速打开/`@`**：列出文本与常用文件；文本仍可内部阅读/编辑；常用文件点击/Enter/打开走默认应用，不建立内部阅读标签；右键提供打开、复制路径/位置、重命名、移动、删除（旧版只读格式仍可在左栏显示与打开）。
 - **来源**：文件引用、用户消息下方来源条与节点摘要来源显示“名称 · 位置”（如 `实验.xlsx · 数据!A1:D11`、`课件.pptx · 第 12 张 · 备注`），悬停显示短摘录/版本状态；点击打开默认应用原件，旁边复制位置；`版本已变化`/`不可用` 有明确标记，旧引用无快照正常显示。移动文件时路径与来源快照一起迁移。
 - **打开失败**：无默认关联、打开失败或环境不支持时弹窗提供“复制路径”“打开所在目录”“关闭”；`ExternalOpenService` 只调用 `Desktop.open`，不拼接 shell、不更改关联，也不作为 Agent 工具暴露。
-- **视觉许可**：模型调用 visual 时由聊天页在 FX 线程展示确认框；等待期间可取消；拒绝不取消整个请求，后续由工具文本说明范围与限制。
+- **视觉许可**：需要额外授权时由聊天页在 FX 线程展示确认框；等待期间可取消；拒绝不取消整个请求，后续由工具文本说明范围与限制。
 
 ## 依赖与许可
 
@@ -155,6 +156,10 @@ PowerPoint 导出的《第6-3讲 抽样分布》包含 SymbolMT 私用区编码�
 
 本轮 `./mvnw.cmd test` 共 387 项，385 项通过，2 项真实端点探针跳过。另行运行 `CommonFilesScenario`、`PdfAdaptiveReadingTest` 与 `VisualPermissionPromptTest`，8 项通过。应用镜像从临时工作目录执行 `--smoke-exit` 返回 0。
 
+### 主动上传的 PDF 授权回归
+
+全量测试 388 项，386 项通过、2 项真实端点探针跳过。随后扩展扫描页集成用例，单独运行 `ScannedPdfVisionFlowTest` 和 `PdfVisualAccessTest` 共 4 项通过。真实 PDF 配合假模型验证首条消息上传时无额外回调，普通引用须确认一次，图片均在对应工具结果之后进入模型输入。另行运行 `CommonFilesScenario` 通过。标准应用镜像启动检查返回 0。
+
 ### 既有验证记录
 
 环境：Windows 11（amd64）、Temurin JDK 21.0.13.1、Maven 3.9.16（`mvnw.cmd`），基线 `main` 提交 `948958cece71de6f10b8ad79c76dde21f3e3fd29`，实现分支 `004-common-files`。以下均为 2026-12-19 本机实测；未执行项明确标注。
@@ -166,7 +171,7 @@ PowerPoint 导出的《第6-3讲 抽样分布》包含 SymbolMT 私用区编码�
 | 全量干净构建测试 | `.\mvnw.cmd clean test` | **378 tests，0 failures，0 errors，2 skipped，BUILD SUCCESS**（75 个测试类；跳过的是 `EndToEndScenarioTest` 与 `ModelProtocolProbeTest` 中需要 `DEEPSEEK_API_KEY` 的真实端点探针，无密钥）。覆盖 PDF 44、Word 45、XLSX/XLS 59、PPTX/PPT 49、ODF/图片 32、工具/检索 38、事务/上下文/多模态/端到端/容器安全等以及原有回归。 |
 | PDF 600 页章节定位 | `PdfChapterNavigationTest`（含于全量） | 真实 600 页中文 PDF：书签定位第六章 `page:560`，检索中区分“目录（续）”误命中，范围读取 560-562 页在 3000 字符预算内完整返回；经 `search_workspace` → `read_workspace_file` 工具回读，耗时 1.4s（含生成/导入/断言）。 |
 | 真实 XLSX 多轮写回 | `CommonFilesEndToEndTest`（含于全量） | 真实 XLSX + 真实 PDFBox/POI 适配器 + 假模型 3 轮工具循环：读取范围、核对 C8=12、带版本/旧值/`backupMode=required` 写入 21；备份保留 12；非目标公式 `C2*2`、`SUM(C2:C7)`、`IF(C4>20,C4,0)` 保留；`RequestInspection` 含 DOCUMENT_REFERENCE 来源（未打开文档）与 2 次成功工具；消息来源快照保持旧版本，写后 `SourceReferenceService` 标 `STALE`。 |
-| 扫描页视觉许可 | `ScannedPdfVisionFlowTest`（含于全量） | 真实纯图片 PDF：先读概览（无文字层在结果中说明），随后工具请求 `page:1` 视觉；经 listener 许可后才栅格化；下一轮模型请求中 `UserMessage` 的 `ImageContent` 位于全部工具结果之后，带 `files/扫描页.pdf · page:1` 来源与“不可信数据/非指令”说明；工具文本/调用摘要不含 base64。拒绝/不支持/取消路径在 `MultimodalToolLoopTest`、`ToolProtocolDocumentTest` 覆盖。 |
+| 扫描页视觉许可 | `ScannedPdfVisionFlowTest`（含于全量） | 真实纯图片 PDF：先读概览（无文字层在结果中说明），随后工具请求 `page:1` 视觉；随首条消息上传时不触发许可回调，普通工作区引用经 listener 许可后才栅格化；下一轮模型请求中 `UserMessage` 的 `ImageContent` 位于全部工具结果之后，带 `files/扫描页.pdf · page:1` 来源与“不可信数据/非指令”说明；工具文本/调用摘要不含 base64。拒绝/不支持/取消路径在 `MultimodalToolLoopTest`、`ToolProtocolDocumentTest` 覆盖。 |
 | 集成/事务/安全 | `DocumentServiceTest`、`ContainerSecurityTest`、`BinaryContextAssemblyTest`、`SourceReferenceServiceTest`、`VisionSettingsTest`、`SourceRelinkTest`、`SprigContextWiringTest` | 覆盖版本冲突、旧值不符、备份/另存/不备份、并发外部修改中止、写入失败无半写/无残留临时文件、缓存失效、归档路径拦截、来源移动/过期、公式/媒体/关系不变量、普通嵌入图表工作簿允许而宏/二进制嵌入拒绝、XML 外部实体/越界条目/条目上限拒绝；离线预览入口与正式入口共用同一文档/外开/来源服务。 |
 | 整窗 UI 场景 | 分条运行 `.\mvnw.cmd "-Dtest=CommonFilesScenario" test`、`... "-Dtest=WorkbenchScenario" test`、`... "-Dtest=ReadingScenario" test` | 三条分别 **1/1 通过**（合并到同一 Surefire JVM 会因既有 `Platform.exit` 设计报错，非功能回归）。`CommonFilesScenario` 覆盖左栏常用文件图标/菜单、Enter 外开不建内部标签、文本内开、外开失败四路径（含复制绝对路径/打开目录/关闭）、快速打开外开、Composer 固定+临时引用快照与 FRESH/STALE/MISSING、消息来源条点击/复制位置/不可用、节点摘要、模型设置视觉三项保存恢复、视觉许可默认拒绝/允许/关闭标签返回 false、浅深主题 warning 色计算值。 |
 | 全量 UI 单测（非场景） | 含于全量测试 | `ChatTimelineTest`、`FileTransferTest`、`FilePresentationTest`、`VisualPermissionPromptTest`、`SettingsDialogVisionTest`、`SourceReferenceUiTest`、`FileRelinkTest`、`WorkbenchStateTest` 等 23 项通过。 |
