@@ -7,10 +7,6 @@
     -fx-text-background-color: #C2C0B6;
     -fx-text-base-color: #C2C0B6;
     -fx-text-inner-color: #C2C0B6;
-    -fx-accent: #85C7C0;
-    -fx-focus-color: #85C7C0;
-    -fx-faint-focus-color: rgba(133, 199, 192, 0.20);
-    -fx-selection-bar: #2F5E59;
     -fx-selection-bar-non-focused: #353535;
     -fx-font-family: "SprigSC400";
     -sprig-tab-strip: #141414;
@@ -19,7 +15,6 @@
     -sprig-line: #383838;
     -sprig-hover: #353535;
     -sprig-selected: #344645;
-    -sprig-accent: #85C7C0;
     -sprig-danger: #D04255;
     -sprig-scroll-thumb: rgba(194, 192, 182, 0.25);
     -sprig-scroll-thumb-hover: rgba(194, 192, 182, 0.45);
@@ -82,8 +77,8 @@
 
 .tree-cell:selected,
 .list-cell:selected {
-    -fx-background-color: #2F5E59;
-    -fx-text-fill: #FFE6B7;
+    -fx-background-color: -sprig-primary-bg;
+    -fx-text-fill: -sprig-primary-text;
 }
 
 .tree-cell:filled:hover,
@@ -93,8 +88,8 @@
 
 .tree-cell:filled:selected:hover,
 .list-cell:filled:selected:hover {
-    -fx-background-color: #2F5E59;
-    -fx-text-fill: #FFE6B7;
+    -fx-background-color: -sprig-primary-bg;
+    -fx-text-fill: -sprig-primary-text;
 }
 
 .button,
@@ -115,13 +110,13 @@
 }
 
 .primary-button {
-    -fx-background-color: #2F5E59;
-    -fx-border-color: #85C7C0;
-    -fx-text-fill: #FFE6B7;
+    -fx-background-color: -sprig-primary-bg;
+    -fx-border-color: -sprig-primary-border;
+    -fx-text-fill: -sprig-primary-text;
 }
 
 .primary-button:hover {
-    -fx-background-color: #386F69;
+    -fx-background-color: -sprig-primary-hover;
 }
 
 .text-field,

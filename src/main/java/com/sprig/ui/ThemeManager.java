@@ -1,7 +1,9 @@
 package com.sprig.ui;
 
 import com.sprig.domain.AppTheme;
+import com.sprig.domain.AppearanceSettings;
 import javafx.beans.property.SimpleDoubleProperty;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Dialog;
 import javafx.stage.Window;
@@ -18,7 +20,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.function.Consumer;
 
 /**
- * 全窗口主题管理器：同步切换主窗口 Scene、弹窗 DialogPane 与 Markdown WebView 样式。
+ * 全局外观管理器：一次应用完整主题色板到主窗口、弹窗、浮层与 Markdown 阅读区。
  */
 public final class ThemeManager {
 
@@ -31,69 +33,119 @@ public final class ThemeManager {
 
     private final Set<Scene> scenes = new CopyOnWriteArraySet<>();
     private final Set<Window> trackedWindows = Collections.newSetFromMap(new WeakHashMap<>());
-    private final List<Consumer<MarkdownRenderService.Theme>> markdownThemeListeners = new CopyOnWriteArrayList<>();
-    private volatile AppTheme currentTheme = AppTheme.LIGHT;
+    private final Set<Node> styledRoots = Collections.newSetFromMap(new WeakHashMap<>());
+    private final List<Consumer<ThemePalette.Resolved>> appearanceListeners = new CopyOnWriteArrayList<>();
+    private volatile AppearanceSettings appearance = AppearanceSettings.defaults();
+    private volatile ThemePalette.Resolved palette = ThemePalette.resolve(AppTheme.LIGHT, (String) null);
 
     public ThemeManager(AppTheme initialTheme) {
+        this(AppearanceSettings.defaults().withTheme(initialTheme));
+    }
+
+    public ThemeManager(AppearanceSettings initialAppearance) {
         ReadingFonts.load();
-        this.currentTheme = initialTheme == null ? AppTheme.LIGHT : initialTheme;
+        this.appearance = initialAppearance == null ? AppearanceSettings.defaults() : initialAppearance;
+        this.palette = ThemePalette.resolve(this.appearance.theme(), this.appearance);
+    }
+
+    public AppearanceSettings currentAppearance() {
+        return appearance;
     }
 
     public AppTheme currentTheme() {
-        return currentTheme;
+        return appearance.theme();
+    }
+
+    public ThemePalette.Resolved currentPalette() {
+        return palette;
     }
 
     public MarkdownRenderService.Theme currentMarkdownTheme() {
-        return toMarkdownTheme(currentTheme);
+        return toMarkdownTheme(appearance.theme());
     }
 
     public void attachScene(Scene scene) {
-        if (scene == null) {
-            return;
-        }
+        if (scene == null) return;
         scenes.add(scene);
-        applyStylesheet(scene.getStylesheets(), currentTheme);
+        applyStylesheet(scene.getStylesheets(), appearance.theme());
+        applyNodeStyle(scene.getRoot());
         observeSceneWindow(scene);
     }
 
-    public void addMarkdownThemeListener(Consumer<MarkdownRenderService.Theme> listener) {
+    public void addAppearanceListener(Consumer<ThemePalette.Resolved> listener) {
         Objects.requireNonNull(listener, "listener must not be null");
-        markdownThemeListeners.add(listener);
-        listener.accept(currentMarkdownTheme());
+        appearanceListeners.add(listener);
+        listener.accept(palette);
     }
 
-    public void removeMarkdownThemeListener(Consumer<MarkdownRenderService.Theme> listener) {
-        markdownThemeListeners.remove(listener);
+    public void removeAppearanceListener(Consumer<ThemePalette.Resolved> listener) {
+        appearanceListeners.remove(listener);
     }
 
+    /** 仅切换深浅，保留用户已配置的强调色。 */
     public void setTheme(AppTheme theme) {
-        AppTheme target = theme == null ? AppTheme.LIGHT : theme;
-        this.currentTheme = target;
+        applyAppearance(appearance.withTheme(theme));
+    }
+
+    /** 原子应用主题与两种强调色，并同步所有已跟踪的原生根节点与阅读区。 */
+    public void applyAppearance(AppearanceSettings next) {
+        AppearanceSettings target = next == null ? AppearanceSettings.defaults() : next;
+        this.appearance = target;
+        ThemePalette.Resolved resolved = ThemePalette.resolve(target.theme(), target);
+        this.palette = resolved;
         for (Scene scene : scenes) {
-            applyStylesheet(scene.getStylesheets(), target);
+            applyStylesheet(scene.getStylesheets(), target.theme());
+        }
+        for (Node root : List.copyOf(styledRoots)) {
+            applyNodeStyle(root);
         }
         for (Window window : List.copyOf(trackedWindows)) {
-            Win32WindowBridge.applyWindowTheme(window, target);
+            Win32WindowBridge.applyWindowTheme(window, target.theme());
         }
-        MarkdownRenderService.Theme mdTheme = toMarkdownTheme(target);
-        for (Consumer<MarkdownRenderService.Theme> listener : markdownThemeListeners) {
-            listener.accept(mdTheme);
+        for (Consumer<ThemePalette.Resolved> listener : appearanceListeners) {
+            listener.accept(resolved);
         }
     }
 
+    /** 使对话框使用共享规则，并将当前色板注入其根节点。 */
     public void styleDialog(Dialog<?> dialog) {
-        if (dialog == null) {
-            return;
-        }
-        applyStylesheet(dialog.getDialogPane().getStylesheets(), currentTheme);
-        Scene scene = dialog.getDialogPane().getScene();
+        if (dialog == null) return;
+        var pane = dialog.getDialogPane();
+        applyStylesheet(pane.getStylesheets(), appearance.theme());
+        ThemePalette.Resolved current = palette;
+        applyNodeStyle(pane, current);
+        Scene scene = pane.getScene();
         if (scene != null) {
             observeSceneWindow(scene);
         } else {
-            dialog.getDialogPane().sceneProperty().addListener((obs, old, attached) -> {
-                if (attached != null) observeSceneWindow(attached);
+            pane.sceneProperty().addListener((obs, old, attached) -> {
+                if (attached != null) {
+                    applyNodeStyle(pane, current);
+                    observeSceneWindow(attached);
+                }
             });
         }
+    }
+
+    /** 弹出层不继承主 Scene 的内联变量，显示前对弹层根节点复用同一解析结果。 */
+    void stylePopupRoot(Node root) {
+        applyNodeStyle(root);
+    }
+
+    void applyNodeStyle(ScaledWorkbench root) {
+        applyNodeStyle((Node) root);
+    }
+
+    private void applyNodeStyle(Node root) {
+        if (root == null) return;
+        applyNodeStyle(root, palette);
+    }
+
+    private void applyNodeStyle(Node root, ThemePalette.Resolved resolved) {
+        if (root == null) return;
+        styledRoots.add(root);
+        String font = root instanceof ScaledWorkbench scaled ? scaled.fontDeclaration() : "";
+        root.setStyle(font + " " + resolved.nativeStyle());
     }
 
     private void observeSceneWindow(Scene scene) {
@@ -109,14 +161,14 @@ public final class ThemeManager {
 
     private void trackWindow(Window window) {
         if (!trackedWindows.add(window)) {
-            Win32WindowBridge.applyWindowTheme(window, currentTheme);
+            Win32WindowBridge.applyWindowTheme(window, appearance.theme());
             return;
         }
         if (window.isShowing()) {
-            Win32WindowBridge.applyWindowTheme(window, currentTheme);
+            Win32WindowBridge.applyWindowTheme(window, appearance.theme());
         }
         window.addEventHandler(WindowEvent.WINDOW_SHOWN, e ->
-                Win32WindowBridge.applyWindowTheme(window, currentTheme));
+                Win32WindowBridge.applyWindowTheme(window, appearance.theme()));
     }
 
     private static void applyStylesheet(List<String> stylesheets, AppTheme theme) {

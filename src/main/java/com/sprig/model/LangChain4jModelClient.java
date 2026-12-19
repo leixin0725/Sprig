@@ -3,7 +3,6 @@ package com.sprig.model;
 import com.sprig.application.ModelClient;
 import com.sprig.application.ToolExecutorPort;
 import com.sprig.domain.AppSettings;
-import com.sprig.domain.AppTheme;
 import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.MessageRole;
@@ -66,8 +65,7 @@ public final class LangChain4jModelClient implements ModelClient {
                         ModelProviderPreset.DEEPSEEK,
                         Objects.requireNonNull(baseUrl, "baseUrl must not be null"),
                         Objects.requireNonNull(modelId, "modelId must not be null"),
-                        "",
-                        AppTheme.LIGHT),
+                        ""),
                 timeout,
                 explicitModel);
     }

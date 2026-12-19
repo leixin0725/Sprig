@@ -1,6 +1,7 @@
 package com.sprig.ui;
 
 import com.sprig.domain.AppSettings;
+import com.sprig.application.SettingsSnapshot;
 import javafx.application.Platform;
 import javafx.scene.control.Label;
 
@@ -28,17 +29,17 @@ final class WindowSettings {
             window.setDisable(true);
             window.tasks.run(() -> {
                 service.updateSettings(updated);
-                return service.getSettings();
+                return service.snapshot();
             }, this::apply, error -> {
-                apply(service.getSettings());
+                apply(service.snapshot());
                 window.tasks.error(error);
             });
         });
     }
 
-    private void apply(AppSettings settings) {
-        window.themeManager.setTheme(settings.theme());
-        view.setZoom(settings.zoomPercent());
+    private void apply(SettingsSnapshot settings) {
+        window.themeManager.applyAppearance(settings.appearance());
+        view.setZoom(settings.appearance().zoomPercent());
         window.setDisable(false);
     }
 

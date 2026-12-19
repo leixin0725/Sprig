@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** 同一快照内所有配置共享主题与缩放，空工作区选择表示跟随默认。 */
+/** 模型配置目录；空工作区选择表示跟随默认，界面外观由独立的 AppearanceSettings 保存。 */
 public record ModelCatalog(List<Profile> profiles, String defaultId, Map<String, String> overrides) {
     public record Profile(String id, String name, AppSettings settings) {
         @Override public String toString() { return name; }

@@ -7,10 +7,6 @@
     -fx-text-background-color: #262626;
     -fx-text-base-color: #262626;
     -fx-text-inner-color: #262626;
-    -fx-accent: #7A383F;
-    -fx-focus-color: #7A383F;
-    -fx-faint-focus-color: rgba(122, 56, 63, 0.18);
-    -fx-selection-bar: #7A383F;
     -fx-selection-bar-non-focused: #C9C3B8;
     -fx-font-family: "SprigSC400";
     -sprig-tab-strip: #C5BFB4;
@@ -19,7 +15,6 @@
     -sprig-line: #C7C1B6;
     -sprig-hover: #DDD7CD;
     -sprig-selected: #D8D2C8;
-    -sprig-accent: #7A383F;
     -sprig-danger: #9B4050;
     -sprig-scroll-thumb: rgba(93, 90, 84, 0.30);
     -sprig-scroll-thumb-hover: rgba(93, 90, 84, 0.50);
@@ -76,8 +71,8 @@
 
 .tree-cell:selected,
 .list-cell:selected {
-    -fx-background-color: #7A383F;
-    -fx-text-fill: #FAF8F5;
+    -fx-background-color: -sprig-primary-bg;
+    -fx-text-fill: -sprig-primary-text;
 }
 
 .tree-cell:filled:hover,
@@ -87,8 +82,8 @@
 
 .tree-cell:filled:selected:hover,
 .list-cell:filled:selected:hover {
-    -fx-background-color: #7A383F;
-    -fx-text-fill: #FAF8F5;
+    -fx-background-color: -sprig-primary-bg;
+    -fx-text-fill: -sprig-primary-text;
 }
 
 .button,
@@ -109,13 +104,13 @@
 }
 
 .primary-button {
-    -fx-background-color: #7A383F;
-    -fx-border-color: #662D33;
-    -fx-text-fill: #FAF8F5;
+    -fx-background-color: -sprig-primary-bg;
+    -fx-border-color: -sprig-primary-border;
+    -fx-text-fill: -sprig-primary-text;
 }
 
 .primary-button:hover {
-    -fx-background-color: #8A4048;
+    -fx-background-color: -sprig-primary-hover;
 }
 
 .text-field,

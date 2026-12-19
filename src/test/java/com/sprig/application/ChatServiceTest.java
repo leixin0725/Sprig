@@ -57,7 +57,7 @@ class ChatServiceTest {
         List<String> terminalLog = new CopyOnWriteArrayList<>();
 
         AppSettings first = AppSettings.defaults();
-        AppSettings second = new AppSettings(first.provider(), "https://second.invalid", "model-b", "", first.theme());
+        AppSettings second = new AppSettings(first.provider(), "https://second.invalid", "model-b", "");
         List<AppSettings> calls = new CopyOnWriteArrayList<>();
         ModelClient gatedClient = (turnRequest, onDelta, onToolCall, onTerminal) -> {
             String last = turnRequest.history().getLast().content();
@@ -130,7 +130,7 @@ class ChatServiceTest {
         var first = settings.catalog().effective(null);
         var defaults = first.settings();
         var second = new ModelCatalog.Profile("second", "备用", new AppSettings(defaults.provider(),
-                "https://second.invalid", defaults.modelId(), "", defaults.theme()));
+                "https://second.invalid", defaults.modelId(), ""));
         settings.updateSettings(new ModelCatalog(List.of(first, second), first.id(), java.util.Map.of()));
         settings.select(workspace.id(), second.id());
         var calls = new CopyOnWriteArrayList<String>();

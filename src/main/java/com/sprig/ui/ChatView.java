@@ -27,7 +27,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
     private final Button inspect;
     private final Runnable unsubscribe;
     private final Runnable unsubscribeUsage;
-    private final UsageBar usageBar = new UsageBar();
+    private final UsageBar usageBar;
     private final Runnable modelChanged = () -> Platform.runLater(this::refreshCapacity);
     private long usageRevision;
     private final PauseTransition frame = new PauseTransition(Duration.millis(55));
@@ -44,6 +44,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
         this.draft = draft;
         setMinSize(0, 0);
         reader = new ReadingView(w.renderer, w.files, key.workspace(), null, w.themeManager, this::action);
+        usageBar = new UsageBar(w.themeManager);
         timeline = new ChatTimeline(reader::markdown);
         composer = new Composer(w, key, draft, this::send);
         summary = new NodeFilesPopover(w, key);

@@ -1,6 +1,6 @@
 /* 工作台密度和交互状态由两个主题共用。 */
 .root { -fx-font-size: 14.3px; }
-.text-input { -fx-highlight-fill: -sprig-accent; -fx-highlight-text-fill: -fx-background; }
+.text-input { -fx-highlight-fill: -sprig-accent; -fx-highlight-text-fill: -sprig-on-accent; }
 .workspace-selector { -fx-pref-width: 15.38em; -fx-min-width: 5em; }
 .text { -fx-font-smoothing-type: gray; }
 .top-bar { -fx-padding: 0.28em 0.84em 0.28em 1.12em; }
@@ -24,7 +24,7 @@
 .button.icon:disabled { -fx-opacity: .43; }
 .danger .glyph, .danger .label { -fx-text-fill: -sprig-danger; }
 .button.primary-button.icon { -fx-background-color: -sprig-accent; -fx-padding: 0.35em 0.56em; }
-.button.primary-button.icon .glyph { -fx-text-fill: -fx-background; }
+.button.primary-button.icon .glyph { -fx-text-fill: -sprig-on-accent; }
 .button.primary-button.icon:hover { -fx-background-color: derive(-sprig-accent, 12%); }
 .text-field, .password-field, .text-area { -fx-background-radius: 8; -fx-border-radius: 8; }
 .text-area .content { -fx-background-radius: 7; }
@@ -54,8 +54,8 @@
 .workbench-tabs > .tab-header-area { -fx-padding: 0.28em 0.28em 0 0.28em; }
 .workbench-tabs > .tab-header-area > .tab-header-background { -fx-background-color: -sprig-tab-strip; }
 .workbench-tabs .tab {
-    -fx-background-color: transparent; -fx-background-radius: 8 8 0 0;
-    -fx-background-insets: 0 1 0 0; -fx-padding: 0 0.42em 0 0.84em; -fx-border-width: 0;
+    -fx-background-color: transparent; -fx-background-radius: 8;
+    -fx-background-insets: 0 2 2 2; -fx-padding: 0 0.42em 0 0.84em; -fx-border-width: 0;
 }
 .workbench-tabs .tab-caption { -fx-pref-width: 12em; }
 .workbench-tabs .tab-title { -fx-graphic-text-gap: 0.56em; -fx-text-fill: -fx-text-background-color; }
@@ -67,7 +67,7 @@
 .workbench-tabs .tab.preview .tab-title { -fx-font-style: italic; -fx-opacity: .8; }
 .workbench-tabs .tab .focus-indicator { -fx-border-color: transparent; }
 .workbench-tabs:focused > .tab-header-area .tab:selected .focus-indicator {
-    -fx-border-color: -sprig-accent; -fx-border-radius: 5;
+    -fx-border-color: -sprig-accent; -fx-border-radius: 8;
 }
 .workbench-tabs .tab .button.icon {
     -fx-min-width: 1.68em; -fx-pref-width: 1.68em; -fx-pref-height: 1.68em;
@@ -171,7 +171,7 @@
 .summary-file { -fx-padding: 0.42em; -fx-graphic-text-gap: 10; -fx-background-radius: 6; -fx-cursor: hand; }
 .file-hint {
     -fx-padding: 0.35em 0.7em; -fx-background-radius: 8; -fx-background-color: -sprig-accent;
-    -fx-text-fill: -sprig-surface; -fx-font-weight: bold;
+    -fx-text-fill: -sprig-on-accent-surface; -fx-font-weight: bold;
 }
 *:file-over { -fx-border-color: -sprig-accent; -fx-border-width: 2; -fx-border-radius: 8; }
 

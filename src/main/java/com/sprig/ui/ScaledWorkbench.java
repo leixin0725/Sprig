@@ -7,6 +7,7 @@ import javafx.scene.layout.StackPane;
 final class ScaledWorkbench extends StackPane {
     private static final double BASE_FONT_SIZE = 14.3;
     private final ThemeManager themes;
+    private double fontPx = BASE_FONT_SIZE;
 
     ScaledWorkbench(Region content, ThemeManager themes) {
         super(content);
@@ -15,7 +16,12 @@ final class ScaledWorkbench extends StackPane {
 
     void setZoom(int percent) {
         double factor = percent / 100.0;
-        setStyle("-fx-font-size: " + BASE_FONT_SIZE * factor + "px;");
+        fontPx = BASE_FONT_SIZE * factor;
         themes.readingZoom.set(factor);
+        themes.applyNodeStyle(this);
+    }
+
+    String fontDeclaration() {
+        return "-fx-font-size: " + fontPx + "px;";
     }
 }

@@ -1,9 +1,13 @@
 package com.sprig.persistence;
 
 import com.sprig.application.SettingsRepository;
+import com.sprig.application.SettingsSnapshot;
 import com.sprig.application.SprigException;
 import com.sprig.domain.AppSettings;
 import com.sprig.domain.AppTheme;
+import com.sprig.domain.AppearanceSettings;
+import com.sprig.domain.ModelCatalog;
+import com.sprig.domain.ModelCatalog.Profile;
 import com.sprig.domain.ModelProviderPreset;
 
 import java.sql.Connection;
@@ -11,18 +15,15 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import com.sprig.domain.ModelCatalog;
-import com.sprig.domain.ModelCatalog.Profile;
-
 import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
- * 首次加载时将旧模型设置与密钥一起迁移到配置表，界面偏好继续独立保存。
+ * 首次加载时将旧模型设置与密钥迁移到配置表；界面外观独立保存在全局键值中。
  */
 public final class SqliteSettingsRepository implements SettingsRepository {
 
@@ -33,6 +34,9 @@ public final class SqliteSettingsRepository implements SettingsRepository {
     private static final String KEY_WINDOW = "model.context_window_tokens";
     private static final String KEY_ZOOM = "ui.zoom_percent.v2";
     private static final String KEY_THEME = "ui.theme";
+    private static final String KEY_ACCENT_LIGHT = "ui.accent.light";
+    private static final String KEY_ACCENT_DARK = "ui.accent.dark";
+    private static final String KEY_DEFAULT = "model.default_id";
 
     private final DatabaseManager db;
 
@@ -40,14 +44,8 @@ public final class SqliteSettingsRepository implements SettingsRepository {
         this.db = Objects.requireNonNull(db, "db must not be null");
     }
 
-    private static final String KEY_DEFAULT = "model.default_id";
-
-    public AppSettings load() {
-        return loadCatalog().effective(null).settings();
-    }
-
     @Override
-    public ModelCatalog loadCatalog() {
+    public SettingsSnapshot load() {
         Map<String, String> values = new HashMap<>();
         Map<String, String> overrides = new HashMap<>();
         List<Profile> profiles = new ArrayList<>();
@@ -59,7 +57,6 @@ public final class SqliteSettingsRepository implements SettingsRepository {
                 while (rs.next()) {
                     AppSettings settings = new AppSettings(ModelProviderPreset.fromName(rs.getString("provider")),
                             rs.getString("base_url"), rs.getString("model_id"), rs.getString("api_key"),
-                            AppTheme.fromName(values.get(KEY_THEME)), parseInt(values.get(KEY_ZOOM), AppSettings.DEFAULT_ZOOM),
                             rs.getInt("context_window"));
                     profiles.add(new Profile(rs.getString("id"), rs.getString("name"), settings));
                 }
@@ -70,28 +67,43 @@ public final class SqliteSettingsRepository implements SettingsRepository {
         } catch (SQLException ex) {
             throw new SprigException("读取应用设置失败", ex);
         }
+        AppearanceSettings appearance = appearance(values);
         if (profiles.isEmpty()) {
             AppSettings previous = legacy(values);
             String id = UUID.randomUUID().toString();
             ModelCatalog initial = new ModelCatalog(List.of(new Profile(id, previous.effectiveModelId(), previous)),
                     id, overrides);
-            save(initial, true);
-            return initial;
+            SettingsSnapshot snapshot = new SettingsSnapshot(initial, appearance);
+            save(snapshot, true);
+            return snapshot;
         }
-        return new ModelCatalog(profiles, values.get(KEY_DEFAULT), overrides);
+        return new SettingsSnapshot(new ModelCatalog(profiles, values.get(KEY_DEFAULT), overrides), appearance);
+    }
+
+    private AppearanceSettings appearance(Map<String, String> values) {
+        return new AppearanceSettings(
+                AppTheme.fromName(values.get(KEY_THEME)),
+                parseInt(values.get(KEY_ZOOM), AppearanceSettings.DEFAULT_ZOOM),
+                storedAccent(values.get(KEY_ACCENT_LIGHT)),
+                storedAccent(values.get(KEY_ACCENT_DARK)));
+    }
+
+    private static String storedAccent(String raw) {
+        try {
+            return AppearanceSettings.canonicalAccent(raw);
+        } catch (IllegalArgumentException ignored) {
+            // 旧版本或手工修改留下的非法值回退主题默认，避免因一个外观键无法启动。
+            return null;
+        }
     }
 
     private AppSettings legacy(Map<String, String> values) {
-        if (values.isEmpty()) {
-            return AppSettings.defaults();
-        }
+        if (values.isEmpty()) return AppSettings.defaults();
         ModelProviderPreset provider = ModelProviderPreset.fromName(values.get(KEY_PROVIDER));
         String baseUrl = values.getOrDefault(KEY_BASE_URL, provider.defaultBaseUrl());
         String modelId = values.getOrDefault(KEY_MODEL_ID, provider.defaultModelId());
         String apiKey = values.getOrDefault(KEY_API_KEY, "");
-        AppTheme theme = AppTheme.fromName(values.get(KEY_THEME));
-        return new AppSettings(provider, baseUrl, modelId, apiKey, theme,
-                parseInt(values.get(KEY_ZOOM), AppSettings.DEFAULT_ZOOM),
+        return new AppSettings(provider, baseUrl, modelId, apiKey,
                 Math.max(0, parseInt(values.get(KEY_WINDOW), 0)));
     }
 
@@ -104,15 +116,18 @@ public final class SqliteSettingsRepository implements SettingsRepository {
     }
 
     @Override
-    public void save(ModelCatalog catalog) {
-        save(catalog, false);
+    public void save(SettingsSnapshot snapshot) {
+        save(snapshot, false);
     }
 
-    private void save(ModelCatalog catalog, boolean migrating) {
+    private void save(SettingsSnapshot snapshot, boolean migrating) {
         write(conn -> {
-            AppSettings current = catalog.effective(null).settings();
-            put(conn, KEY_THEME, current.theme().name());
-            if (!migrating) put(conn, KEY_ZOOM, Integer.toString(current.zoomPercent()));
+            AppearanceSettings appearance = snapshot.appearance();
+            put(conn, KEY_THEME, appearance.theme().name());
+            if (!migrating) put(conn, KEY_ZOOM, Integer.toString(appearance.zoomPercent()));
+            putOptional(conn, KEY_ACCENT_LIGHT, appearance.accentLight());
+            putOptional(conn, KEY_ACCENT_DARK, appearance.accentDark());
+            ModelCatalog catalog = snapshot.catalog();
             put(conn, KEY_DEFAULT, catalog.defaultId());
             if (migrating) removeLegacyKeys(conn);
             for (Profile profile : catalog.profiles()) saveProfile(conn, profile);
@@ -178,6 +193,17 @@ public final class SqliteSettingsRepository implements SettingsRepository {
                 stmt.executeUpdate();
             }
         });
+    }
+
+    private void putOptional(Connection conn, String key, String value) throws SQLException {
+        if (value == null) {
+            try (PreparedStatement stmt = conn.prepareStatement("DELETE FROM app_settings WHERE key=?")) {
+                stmt.setString(1, key);
+                stmt.executeUpdate();
+            }
+            return;
+        }
+        put(conn, key, value);
     }
 
     private void put(Connection conn, String key, String value) throws SQLException {

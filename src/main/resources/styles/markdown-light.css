@@ -2,8 +2,8 @@
 :root {
     color-scheme: light;
     --page:#E5E2DA; --text:#262626; --bold:#211911; --muted:#5D5A54;
-    --link:#7A383F; --mark:#E0BC74; --inset:#D6D1C7; --stripe:#D8D2C8;
+    --mark:#E0BC74; --inset:#D6D1C7; --stripe:#D8D2C8;
     --code:#2A2A2A; --line:#A8A299; --quote:#615E58; --bar:#9A938A;
     --red:#9B4050; --orange:#A24A32; --yellow:#845B00;
-    --green:#506D35; --blue:#3D6683; --purple:#77558E; --done:#7A383F;
+    --green:#506D35; --blue:#3D6683; --purple:#77558E;
 }

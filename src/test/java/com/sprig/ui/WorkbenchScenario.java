@@ -7,12 +7,14 @@ import javafx.application.Platform;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.web.WebView;
+import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import java.nio.file.Files;
@@ -76,15 +78,22 @@ public final class WorkbenchScenario {
             if (Boolean.getBoolean("sprig.test.snapshot")) {
                 fx(() -> { SceneSnapshot.save(stage, "workbench-dark"); return null; });
             }
+            checkAccentSwitch();
             fx(() -> { w.sidebar.toggle(); return null; });
             stop();
             start(data);
             HomeScenario.openRecent(w, "回归工作区");
+            waitFor(() -> w.lookupAll(".web-view").stream().filter(v -> v.isVisible() && v instanceof WebView web
+                    && web.getEngine().getDocument() != null).count() >= 3);
             fx(() -> {
                 assertEquals(3, w.bench.layout.groups().size());
                 assertFalse(w.sidebar.shown());
                 assertEquals(AppTheme.DARK, w.themeManager.currentTheme());
-                assertEquals(110, ctx.settingsService().getSettings().zoomPercent());
+                assertEquals(110, ctx.settingsService().appearance().zoomPercent());
+                assertEquals("#2F5D8C", ctx.settingsService().appearance().accentLight());
+                assertEquals("#E0A458", ctx.settingsService().appearance().accentDark());
+                assertEquals("#E0A458", w.themeManager.currentPalette().nativeValue("-sprig-accent"));
+                assertWebAccent("#E0A458");
                 assertZoom(110);
                 assertEquals(b, w.bench.layout.active.selected);
                 assertEquals("未发送草稿", input().getText());
@@ -113,10 +122,10 @@ public final class WorkbenchScenario {
     private static void checkUsageBar() throws Exception {
         fx(() -> {
             assertNotNull(w.lookup(".usage-bar"));
-            UsageBar bar = new UsageBar();
+            ThemeManager theme = new ThemeManager(AppTheme.LIGHT);
+            UsageBar bar = new UsageBar(theme);
             Stage sample = new Stage();
             Scene scene = new Scene(bar, 620, 42);
-            ThemeManager theme = new ThemeManager(AppTheme.LIGHT);
             theme.attachScene(scene);
             sample.setScene(scene);
             sample.show();
@@ -156,7 +165,7 @@ public final class WorkbenchScenario {
 
     private static void checkThemeSwitch() throws Exception {
         chooseTheme(AppTheme.DARK, 110, ButtonType.OK);
-        waitFor(() -> ctx.settingsService().getSettings().theme() == AppTheme.DARK);
+        waitFor(() -> ctx.settingsService().appearance().theme() == AppTheme.DARK);
         for (int zoom : new int[]{80, 90, 125, 150}) {
             chooseTheme(AppTheme.LIGHT, zoom, ButtonType.CANCEL);
             waitFor(() -> w.themeManager.currentTheme() == AppTheme.DARK);
@@ -165,13 +174,13 @@ public final class WorkbenchScenario {
         fx(() -> {
             assertTheme(AppTheme.DARK);
             assertZoom(110);
-            assertEquals(AppTheme.DARK, ctx.settingsService().getSettings().theme());
+            assertEquals(AppTheme.DARK, ctx.settingsService().appearance().theme());
             return null;
         });
         chooseTheme(AppTheme.LIGHT, 100, ButtonType.OK);
-        waitFor(() -> ctx.settingsService().getSettings().theme() == AppTheme.LIGHT);
+        waitFor(() -> ctx.settingsService().appearance().theme() == AppTheme.LIGHT);
         chooseTheme(AppTheme.DARK, 110, ButtonType.OK);
-        waitFor(() -> ctx.settingsService().getSettings().theme() == AppTheme.DARK);
+        waitFor(() -> ctx.settingsService().appearance().theme() == AppTheme.DARK);
     }
 
     private static void chooseTheme(AppTheme theme, int zoom, ButtonType exit) throws Exception {
@@ -276,6 +285,119 @@ public final class WorkbenchScenario {
             }
         }
         assertTrue(documentBoldFound);
+    }
+
+    private static void checkAccentSwitch() throws Exception {
+        openSettings(dialog -> {
+            ColorPicker light = picker(dialog, "浅色强调色");
+            ColorPicker dark = picker(dialog, "深色强调色");
+            dark.setValue(Color.web("#E0A458"));
+            assertEquals("#E0A458", w.themeManager.currentPalette().nativeValue("-sprig-accent"));
+            assertWebAccent("#E0A458");
+            assertNativePrimary("#E0A458");
+            resetButton(dialog, "深色强调色恢复默认").fire();
+            assertEquals("#85C7C0", w.themeManager.currentPalette().nativeValue("-sprig-accent"));
+            assertWebAccent("#85C7C0");
+            dark.setValue(Color.web("#E0A458"));
+            light.setValue(Color.web("#2F5D8C"));
+            selectTheme(dialog, AppTheme.LIGHT);
+            assertEquals("#2F5D8C", w.themeManager.currentPalette().nativeValue("-sprig-accent"));
+            assertWebAccent("#2F5D8C");
+            assertNativePrimary("#2F5D8C");
+            resetButton(dialog, "浅色强调色恢复默认").fire();
+            assertEquals("#7A383F", w.themeManager.currentPalette().nativeValue("-sprig-accent"));
+            light.setValue(Color.web("#2F5D8C"));
+            if (Boolean.getBoolean("sprig.test.snapshot")) {
+                try {
+                    SceneSnapshot.save(dialog.getScene().getWindow(), "settings-accent");
+                } catch (Exception ex) {
+                    throw new RuntimeException(ex);
+                }
+            }
+            ((Button) dialog.lookupButton(ButtonType.CANCEL)).fire();
+        });
+        waitFor(() -> w.themeManager.currentTheme() == AppTheme.DARK);
+        fx(() -> {
+            assertEquals(null, ctx.settingsService().appearance().accentLight());
+            assertEquals(null, ctx.settingsService().appearance().accentDark());
+            assertEquals("#85C7C0", w.themeManager.currentPalette().nativeValue("-sprig-accent"));
+            assertTheme(AppTheme.DARK);
+            assertWebAccent("#85C7C0");
+            assertNativePrimary("#85C7C0");
+            return null;
+        });
+
+        openSettings(dialog -> {
+            picker(dialog, "浅色强调色").setValue(Color.web("#2F5D8C"));
+            picker(dialog, "深色强调色").setValue(Color.web("#E0A458"));
+            ((Button) dialog.lookupButton(ButtonType.OK)).fire();
+        });
+        waitFor(() -> "#E0A458".equals(ctx.settingsService().appearance().accentDark()));
+        fx(() -> {
+            assertEquals("#2F5D8C", ctx.settingsService().appearance().accentLight());
+            assertEquals("#E0A458", ctx.settingsService().appearance().accentDark());
+            assertEquals(AppTheme.DARK, w.themeManager.currentTheme());
+            assertEquals("#E0A458", w.themeManager.currentPalette().nativeValue("-sprig-accent"));
+            assertWebAccent("#E0A458");
+            assertNativePrimary("#E0A458");
+            return null;
+        });
+        if (Boolean.getBoolean("sprig.test.snapshot")) {
+            fx(() -> { SceneSnapshot.save(stage, "workbench-dark-custom"); return null; });
+        }
+    }
+
+    private static void openSettings(java.util.function.Consumer<DialogPane> action) throws Exception {
+        fx(() -> {
+            Button settings = w.lookupAll(".top-bar .button").stream()
+                    .filter(node -> "模型及主题设置".equals(node.getAccessibleText()))
+                    .map(Button.class::cast).findFirst().orElseThrow();
+            FutureTask<Void> preview = new FutureTask<>(() -> {
+                DialogPane dialog = Window.getWindows().stream().filter(Window::isShowing)
+                        .map(window -> window.getScene().getRoot()).filter(DialogPane.class::isInstance)
+                        .map(DialogPane.class::cast).findFirst().orElseThrow();
+                action.accept(dialog);
+                return null;
+            });
+            Platform.runLater(preview);
+            settings.fire();
+            preview.get(4, TimeUnit.SECONDS);
+            return null;
+        });
+    }
+
+    private static ColorPicker picker(DialogPane dialog, String accessibleText) {
+        return dialog.lookupAll(".color-picker").stream().filter(javafx.scene.Node.class::isInstance)
+                .map(ColorPicker.class::cast).filter(picker -> accessibleText.equals(picker.getAccessibleText()))
+                .findFirst().orElseThrow();
+    }
+
+    private static Button resetButton(DialogPane dialog, String accessibleText) {
+        return dialog.lookupAll(".button").stream().filter(Button.class::isInstance).map(Button.class::cast)
+                .filter(button -> accessibleText.equals(button.getAccessibleText())).findFirst().orElseThrow();
+    }
+
+    private static void assertWebAccent(String expectedHex) {
+        int checked = 0;
+        for (WebView view : w.lookupAll(".web-view").stream().filter(WebView.class::isInstance)
+                .map(WebView.class::cast).filter(view -> view.getEngine().getDocument() != null).toList()) {
+            Object value = view.getEngine().executeScript(
+                    "getComputedStyle(document.documentElement).getPropertyValue('--link').trim()");
+            assertTrue(expectedHex.equalsIgnoreCase(value.toString()), () -> "reading accent " + value);
+            checked++;
+        }
+        assertTrue(checked > 0, "no loaded reading view checked");
+    }
+
+    private static void assertNativePrimary(String expectedHex) {
+        w.applyCss();
+        w.layout();
+        var primary = (javafx.scene.layout.Region) w.lookup(".button.primary-button.icon");
+        assertNotNull(primary);
+        Color actual = (Color) primary.getBackground().getFills().getFirst().getFill();
+        assertTrue(Math.abs(actual.getRed() - Color.web(expectedHex).getRed()) < .002
+                && Math.abs(actual.getGreen() - Color.web(expectedHex).getGreen()) < .002
+                && Math.abs(actual.getBlue() - Color.web(expectedHex).getBlue()) < .002, actual::toString);
     }
 
     private static void checkPreview(ContentKey a, ContentKey b, ContentKey file) throws Exception {
@@ -490,7 +612,7 @@ public final class WorkbenchScenario {
     private static void start(Path data) throws Exception {
         ctx = SprigContext.createPreview(data);
         fx(() -> {
-            var themes = new ThemeManager(ctx.settingsService().getSettings().theme());
+            var themes = new ThemeManager(ctx.settingsService().appearance());
             w = new MainWindow(ctx.workspaceService(), ctx.topicTreeService(), ctx.fileService(),
                     ctx.referenceService(), ctx.chatService(), ctx.settingsService(), themes, ctx.modeLabel(),
                     new WorkbenchState(ctx.workbench()));

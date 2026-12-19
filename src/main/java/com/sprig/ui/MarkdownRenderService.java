@@ -1,5 +1,6 @@
 package com.sprig.ui;
 
+import com.sprig.domain.AppTheme;
 import org.commonmark.Extension;
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension;
 import org.commonmark.ext.gfm.tables.TablesExtension;
@@ -27,25 +28,15 @@ import java.util.regex.Pattern;
 /** 聊天与文档共用 Markdown 解析和受限阅读页面。 */
 public final class MarkdownRenderService {
     public enum Theme {
-        LIGHT("/styles/markdown-light.css"),
-        DARK("/styles/markdown-dark.css");
-
-        private final String resourcePath;
-
-        Theme(String resourcePath) {
-            this.resourcePath = resourcePath;
-        }
-
-        public String resourcePath() {
-            return resourcePath;
-        }
+        LIGHT,
+        DARK
     }
 
     private static final List<Extension> EXTENSIONS = List.of(
             TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), new MathExtension());
     private static final String BASE_CSS = ReadingFonts.css() + resource("/styles/markdown.css");
-    private static final String LIGHT_CSS = resource(Theme.LIGHT.resourcePath());
-    private static final String DARK_CSS = resource(Theme.DARK.resourcePath());
+    private static final String LIGHT_CSS = resource("/styles/markdown-light.css");
+    private static final String DARK_CSS = resource("/styles/markdown-dark.css");
     private final Parser parser = Parser.builder().extensions(EXTENSIONS).build();
     private final HtmlRenderer renderer = HtmlRenderer.builder()
             .extensions(EXTENSIONS)
@@ -76,30 +67,43 @@ public final class MarkdownRenderService {
     }
 
     public String renderFullDocument(String markdown, Theme theme) {
-        return document(renderToBodyHtml(markdown), theme, "", "", "", palette(theme));
+        ThemePalette.Resolved resolved = ThemePalette.resolve(appTheme(theme), (String) null);
+        return document(renderToBodyHtml(markdown), resolved, "", "", "", colors(resolved));
     }
 
     String readingDocument(Theme theme) {
-        return document("", theme, Assets.SCRIPT_POLICY, Assets.FONT, Assets.SCRIPTS, Assets.PALETTES);
+        return readingDocument(ThemePalette.resolve(appTheme(theme), (String) null));
     }
 
-    private static String document(String body, Theme theme, String policy, String font, String scripts, String palettes) {
+    String readingDocument(ThemePalette.Resolved palette) {
+        return document("", palette, Assets.SCRIPT_POLICY, Assets.FONT, Assets.SCRIPTS, colors(palette));
+    }
+
+    private static String document(String body, ThemePalette.Resolved palette, String policy, String font,
+                                   String scripts, String colors) {
         return """
                 <!DOCTYPE html>
                 <html lang="zh-CN" data-theme="%s">
                 <head>
                 <meta charset="UTF-8">
                 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; %s">
-                <style>%s%s</style>
-                <style>%s</style>
+                <style>%s%s%s</style>
                 </head>
                 <body><main>%s</main>%s</body>
                 </html>
-                """.formatted(theme.name(), policy, font, BASE_CSS, palettes, body, scripts);
+                """.formatted(palette.theme().name(), policy, font, BASE_CSS, colors, body, scripts);
     }
 
     static String palette(Theme theme) {
-        return Objects.requireNonNull(theme) == Theme.DARK ? DARK_CSS : LIGHT_CSS;
+        return colors(ThemePalette.resolve(appTheme(Objects.requireNonNull(theme)), (String) null));
+    }
+
+    private static String colors(ThemePalette.Resolved palette) {
+        return Assets.PALETTES + ":root{ " + palette.webStyle() + " }";
+    }
+
+    private static AppTheme appTheme(Theme theme) {
+        return theme == Theme.DARK ? AppTheme.DARK : AppTheme.LIGHT;
     }
 
     private static String resource(String path) {
@@ -118,7 +122,7 @@ public final class MarkdownRenderService {
     }
 
     private static final class Assets {
-        // 切换根节点属性会触发 WebKit 重算变量，阅读位置与 DOM 无需重建。
+        // 切换根节点属性会切换中性色板；强调色变量由 ThemeManager 以根节点内联变量同步。
         static final String PALETTES = LIGHT_CSS.replace(":root", ":root[data-theme=LIGHT]")
                 + DARK_CSS.replace(":root", ":root[data-theme=DARK]");
         private static final List<String> SOURCES = List.of("highlight.min.js", "katex/katex.min.js",

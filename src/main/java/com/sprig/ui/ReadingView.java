@@ -40,7 +40,7 @@ public final class ReadingView extends BorderPane {
     private final String relativePath;
     private final ThemeManager themes;
     private final BiConsumer<String, String> action;
-    private final Consumer<MarkdownRenderService.Theme> themeListener = this::applyTheme;
+    private final Consumer<ThemePalette.Resolved> themeListener = this::applyAppearance;
     private final EventListener clickListener = this::onClick;
     private record Editor(String id, String text, Consumer<String> submit) {}
 
@@ -75,8 +75,8 @@ public final class ReadingView extends BorderPane {
         outputScale.addListener((obs, old, scale) -> applyTextScale());
         engine.setCreatePopupHandler(config -> null);
         engine.getLoadWorker().stateProperty().addListener((obs, old, state) -> onLoad(state));
-        themes.addMarkdownThemeListener(themeListener);
-        engine.loadContent(service.readingDocument(themes.currentMarkdownTheme()));
+        themes.addAppearanceListener(themeListener);
+        engine.loadContent(service.readingDocument(themes.currentPalette()));
     }
 
     public static String icon(String name) {
@@ -153,7 +153,7 @@ public final class ReadingView extends BorderPane {
             reader = api;
             applyTextScale();
             ((EventTarget) engine.getDocument()).addEventListener("click", clickListener, false);
-            applyTheme(themes.currentMarkdownTheme());
+            applyAppearance(themes.currentPalette());
             flush();
         } else {
             setCenter(new Label("无法加载阅读区，请检查应用资源。"));
@@ -170,9 +170,11 @@ public final class ReadingView extends BorderPane {
         else root.removeAttribute("data-yahei-125");
     }
 
-    private void applyTheme(MarkdownRenderService.Theme theme) {
+    private void applyAppearance(ThemePalette.Resolved palette) {
         if (reader != null) {
-            engine.getDocument().getDocumentElement().setAttribute("data-theme", theme.name());
+            var root = engine.getDocument().getDocumentElement();
+            root.setAttribute("data-theme", palette.theme().name());
+            root.setAttribute("style", palette.webStyle());
         }
     }
 
@@ -256,7 +258,7 @@ public final class ReadingView extends BorderPane {
     public void dispose() {
         disposed = true;
         editor = null;
-        themes.removeMarkdownThemeListener(themeListener);
+        themes.removeAppearanceListener(themeListener);
         if (reader != null) {
             ((EventTarget) engine.getDocument()).removeEventListener("click", clickListener, false);
             reader = null;

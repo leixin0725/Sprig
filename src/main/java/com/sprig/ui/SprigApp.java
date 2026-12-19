@@ -27,7 +27,7 @@ public final class SprigApp extends Application {
         if (ctx == null) {
             throw new IllegalStateException("SprigContext must be configured before launching SprigApp");
         }
-        ThemeManager themeManager = new ThemeManager(ctx.settingsService().getSettings().theme());
+        ThemeManager themeManager = new ThemeManager(ctx.settingsService().appearance());
         WorkbenchState state = new WorkbenchState(ctx.workbench());
         root = new MainWindow(
                 ctx.workspaceService(),

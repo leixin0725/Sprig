@@ -17,16 +17,16 @@ class ZoomMigrationTest {
             var db = new DatabaseManager(dir.resolve(pair.getKey() + ".db"));
             db.initializeSchema();
             var settings = new SqliteSettingsRepository(db);
-            assertEquals(100, settings.load().zoomPercent());
+            assertEquals(100, settings.load().appearance().zoomPercent());
             try (var conn = db.openConnection();
                  var stmt = conn.prepareStatement("INSERT INTO app_settings VALUES ('ui.zoom_percent', ?)")) {
                 stmt.setInt(1, pair.getKey());
                 stmt.executeUpdate();
             }
             db.initializeSchema();
-            assertEquals(pair.getValue(), settings.load().zoomPercent());
+            assertEquals(pair.getValue(), settings.load().appearance().zoomPercent());
             db.initializeSchema();
-            assertEquals(pair.getValue(), settings.load().zoomPercent());
+            assertEquals(pair.getValue(), settings.load().appearance().zoomPercent());
         }
     }
 }

@@ -63,7 +63,7 @@ public final class MainWindow extends BorderPane {
                 .filter(p -> p instanceof DocumentView d && d.path().equals(path)).allMatch(Workbench.Page::canClose));
         sidebar = new Sidebar(tree, filesPanel, bench);
         scaledView = new ScaledWorkbench(this, themes);
-        scaledView.setZoom(settingsService.getSettings().zoomPercent());
+        scaledView.setZoom(settingsService.appearance().zoomPercent());
         settings = new WindowSettings(this, scaledView, modeLabel);
         home = new HomeView(this, workspaces);
         initLayout();

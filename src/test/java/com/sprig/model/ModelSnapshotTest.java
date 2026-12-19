@@ -49,8 +49,7 @@ class ModelSnapshotTest {
                 return new ToolExecutionOutcome(true, "ok");
             }
         };
-        AppSettings settings = new AppSettings(ModelProviderPreset.CUSTOM, "https://a.invalid", "model-a", "",
-                AppTheme.LIGHT, 100, 12345);
+        AppSettings settings = new AppSettings(ModelProviderPreset.CUSTOM, "https://a.invalid", "model-a", "", 12345);
         var client = new LangChain4jModelClient(AppSettings::defaults, Duration.ofSeconds(2), model);
         var message = new ChatMessage("id", "node", "request", MessageRole.USER, "问题",
                 RequestStatus.COMPLETED, null, Instant.now());

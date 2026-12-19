@@ -61,6 +61,7 @@ final class NodeFilesPopover {
         var bounds = button.localToScreen(button.getBoundsInLocal());
         if (bounds == null) return;
         popup.getScene().getStylesheets().setAll(scene.getStylesheets());
+        w.themeManager.stylePopupRoot(popup.getScene().getRoot());
         scroll.setPrefViewportWidth(Math.min(306, Math.max(120, scene.getWidth() - 60)));
         scroll.setMaxHeight(Math.max(100, Math.min(460, scene.getHeight() - 120)));
         body.getChildren().setAll(new Label("正在读取…"));

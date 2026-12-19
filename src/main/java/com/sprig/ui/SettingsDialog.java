@@ -1,6 +1,8 @@
 package com.sprig.ui;
 
 import com.sprig.application.SettingsService;
+import com.sprig.application.SettingsSnapshot;
+import com.sprig.domain.AppearanceSettings;
 import com.sprig.domain.ModelCatalog;
 import com.sprig.domain.ModelCatalog.Profile;
 import com.sprig.domain.AppSettings;
@@ -8,7 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import javafx.scene.layout.VBox;
-import com.sprig.domain.AppTheme;
 import com.sprig.domain.ModelProviderPreset;
 import javafx.event.ActionEvent;
 import javafx.geometry.Insets;
@@ -33,7 +34,7 @@ import java.util.function.IntConsumer;
 /**
  * 应用设置弹窗：配置模型提供商、Base URL、模型名称、API Key 与全窗口主题。
  */
-public final class SettingsDialog extends Dialog<ModelCatalog> {
+public final class SettingsDialog extends Dialog<SettingsSnapshot> {
 
     private final ComboBox<ModelProviderPreset> cmbProvider = new ComboBox<>();
     private final TextField txtBaseUrl = new TextField();
@@ -43,11 +44,11 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
     private final TextField txtApiKeyVisible = new TextField();
     private final CheckBox chkShowApiKey = new CheckBox("显示");
     private final Label lblKeyHint = new Label();
-    private final ComboBox<AppTheme> cmbTheme = new ComboBox<>();
-    private final ComboBox<Integer> cmbZoom = new ComboBox<>();
     private final ThemeManager themeManager;
 
     private final ModelCatalog original;
+    private final AppearanceSettings originalAppearance;
+    private final AppearancePane appearance;
     private final List<Profile> profiles;
     private final ComboBox<Profile> choices = new ComboBox<>();
     private final TextField name = new TextField();
@@ -60,10 +61,12 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
 
     public SettingsDialog(SettingsService service, ThemeManager themeManager, IntConsumer previewZoom) {
         original = service.catalog();
+        originalAppearance = service.appearance();
         profiles = new ArrayList<>(original.profiles());
         defaultId = original.defaultId();
         AppSettings current = original.effective(null).settings();
         this.themeManager = Objects.requireNonNull(themeManager, "themeManager must not be null");
+        this.appearance = new AppearancePane(originalAppearance, themeManager, previewZoom, () -> themeManager.styleDialog(this));
 
         setTitle("Sprig 设置");
         setHeaderText("模型提供商与界面外观设置");
@@ -73,13 +76,10 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
         initControls(current);
         bindEvents();
         display(profiles.indexOf(original.effective(null)));
-        cmbZoom.valueProperty().addListener((obs, previous, value) -> {
-            if (value != null) previewZoom.accept(value);
-        });
         setOnHidden(event -> {
             if (getResult() == null) {
-                this.themeManager.setTheme(current.theme());
-                previewZoom.accept(current.zoomPercent());
+                this.themeManager.applyAppearance(originalAppearance);
+                previewZoom.accept(originalAppearance.zoomPercent());
             }
         });
 
@@ -98,7 +98,8 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
             }
         });
 
-        setResultConverter(buttonType -> buttonType == ButtonType.OK ? buildCatalog() : null);
+        setResultConverter(buttonType -> buttonType == ButtonType.OK
+                ? new SettingsSnapshot(buildCatalog(), appearance.value()) : null);
     }
 
     private void initControls(AppSettings current) {
@@ -144,29 +145,6 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
         lblKeyHint.setWrapText(true);
         updateKeyHint(current.provider(), current.apiKey());
 
-        cmbTheme.getItems().setAll(AppTheme.values());
-        cmbTheme.setConverter(new StringConverter<>() {
-            @Override
-            public String toString(AppTheme theme) {
-                return theme == null ? "" : theme.displayName();
-            }
-
-            @Override
-            public AppTheme fromString(String s) {
-                return null;
-            }
-        });
-        cmbTheme.setMaxWidth(Double.MAX_VALUE);
-        cmbTheme.setValue(current.theme());
-
-        cmbZoom.getItems().setAll(80, 90, 100, 110, 125, 150);
-        cmbZoom.setConverter(new StringConverter<>() {
-            @Override public String toString(Integer value) { return value == null ? "" : value + "%"; }
-            @Override public Integer fromString(String value) { return null; }
-        });
-        cmbZoom.setValue(current.zoomPercent());
-        cmbZoom.setMaxWidth(Double.MAX_VALUE);
-
         initGrid(keyRow);
     }
 
@@ -188,16 +166,10 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
         grid.add(new Label("API Key:"), 0, 5);
         grid.add(keyRow, 1, 5);
         grid.add(lblKeyHint, 1, 6);
-        grid.add(new Label("界面主题:"), 0, 7);
-        grid.add(cmbTheme, 1, 7);
-        grid.add(new Label("全局缩放:"), 0, 8);
-        grid.add(cmbZoom, 1, 8);
-
         GridPane.setHgrow(cmbProvider, Priority.ALWAYS);
         GridPane.setHgrow(txtBaseUrl, Priority.ALWAYS);
         GridPane.setHgrow(txtModelId, Priority.ALWAYS);
         GridPane.setHgrow(keyRow, Priority.ALWAYS);
-        GridPane.setHgrow(cmbTheme, Priority.ALWAYS);
 
         choices.setMaxWidth(Double.MAX_VALUE);
         choices.setMinWidth(100);
@@ -206,7 +178,7 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
         actions.setPadding(new Insets(8, 16, 0, 16));
         grid.add(new Label("显示名:"), 0, 0);
         grid.add(name, 1, 0);
-        getDialogPane().setContent(new VBox(actions, grid));
+        getDialogPane().setContent(new VBox(actions, grid, appearance));
     }
 
     private void display(int index) {
@@ -286,12 +258,7 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
 
     private ModelCatalog buildCatalog() {
         remember();
-        List<Profile> updated = profiles.stream().map(profile -> {
-            AppSettings settings = profile.settings();
-            return new Profile(profile.id(), profile.name(), new AppSettings(settings.provider(), settings.baseUrl(),
-                    settings.modelId(), settings.apiKey(), cmbTheme.getValue(), cmbZoom.getValue(),
-                    settings.contextWindowOverride()));
-        }).toList();
+        List<Profile> updated = List.copyOf(profiles);
         return new ModelCatalog(updated, defaultId, original.overrides());
     }
 
@@ -300,12 +267,6 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
         remove.setOnAction(event -> deleteProfile());
         makeDefault.setOnAction(event -> changeDefault());
         add.setOnAction(event -> addProfile());
-        cmbTheme.valueProperty().addListener((obs, previous, theme) -> {
-            if (theme == null) return;
-            themeManager.setTheme(theme);
-            themeManager.styleDialog(this);
-        });
-
         txtModelId.textProperty().addListener((obs, previous, value) -> txtWindow.clear());
         txtBaseUrl.textProperty().addListener((obs, previous, value) -> txtWindow.clear());
         cmbProvider.valueProperty().addListener((obs, oldPreset, newPreset) -> {
@@ -357,6 +318,8 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
     }
 
     private String validateInputs() {
+        String appearanceError = appearance.validationError();
+        if (appearanceError != null) return appearanceError;
         String displayName = name.getText().strip();
         if (displayName.isBlank()) return "显示名不能为空。";
         for (int index = 0; index < profiles.size(); index++) {
@@ -391,7 +354,7 @@ public final class SettingsDialog extends Dialog<ModelCatalog> {
                 txtBaseUrl.getText(),
                 txtModelId.getText(),
                 txtApiKeyHidden.getText(),
-                cmbTheme.getValue(), cmbZoom.getValue(), windowOverride()
+                windowOverride()
         );
     }
 }

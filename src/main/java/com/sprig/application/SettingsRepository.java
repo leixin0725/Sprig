@@ -1,15 +1,13 @@
 package com.sprig.application;
 
-import com.sprig.domain.ModelCatalog;
-
 /**
  * 应用设置持久化端口。
  */
 public interface SettingsRepository {
 
-    ModelCatalog loadCatalog();
+    SettingsSnapshot load();
 
-    void save(ModelCatalog catalog);
+    void save(SettingsSnapshot settings);
 
     void select(String workspaceId, String profileId);
 }

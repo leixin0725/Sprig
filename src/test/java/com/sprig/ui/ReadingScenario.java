@@ -103,7 +103,10 @@ class ReadingScenario {
         var api = (JSObject) js("window.sprig");
         for (String site : java.util.List.of("AAEL", "Nessum")) {
             String md = java.nio.file.Files.readString(samples.resolve(site).resolve("else/Markdown渲染样式总览.md"));
-            js("document.documentElement.dataset.theme='" + (site.equals("AAEL") ? "LIGHT" : "DARK") + "'");
+            var palette = ThemePalette.resolve(site.equals("AAEL")
+                    ? com.sprig.domain.AppTheme.LIGHT : com.sprig.domain.AppTheme.DARK, (String) null);
+            js("document.documentElement.setAttribute('style','" + palette.webStyle() + "')");
+            js("document.documentElement.dataset.theme='" + palette.theme().name() + "'");
             api.call("update", service.renderToBodyHtml(md), false, false, "");
             assertEquals(6, js("new Set([...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h=>h.tagName)).size"));
             assertEquals(true, js("document.querySelectorAll('.katex').length >= 2"));

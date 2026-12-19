@@ -24,6 +24,7 @@ import java.util.Objects;
 final class UsageBar extends HBox {
     private static final String[] SOURCES = {"系统提示词", "工具定义", "对话消息", "节点认知与引用"};
     private final Popup popup = new Popup();
+    private final ThemeManager themes;
     private final Arc progress = new Arc(0, 0, 6, 6, 90, 0);
     private final Label node = indicator(Icons.glyph("git-branch"));
     private final Label workspace = indicator(Icons.glyph("database"));
@@ -37,7 +38,8 @@ final class UsageBar extends HBox {
         if (popup.isShowing() && popup.getOwnerNode() == context) showDetails(context);
     }
 
-    UsageBar() {
+    UsageBar(ThemeManager themes) {
+        this.themes = Objects.requireNonNull(themes);
         getStyleClass().add("usage-bar");
         getChildren().addAll(node, workspace, context);
         context.setMinWidth(Region.USE_PREF_SIZE);
@@ -100,6 +102,7 @@ final class UsageBar extends HBox {
         if (owner == context) showContext(card, data.last());
         else showTotals(card, owner == node);
         popup.getScene().getStylesheets().setAll(getScene().getStylesheets());
+        themes.stylePopupRoot(popup.getScene().getRoot());
         popup.getContent().setAll(card);
         popup.show(owner, bounds.getMinX(), bounds.getMinY() - 4);
     }

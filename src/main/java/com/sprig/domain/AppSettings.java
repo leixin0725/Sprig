@@ -1,39 +1,26 @@
 package com.sprig.domain;
 
-import java.util.Objects;
-
 /**
- * 应用级设置（模型提供商、API Key 与界面主题）。
+ * 一个模型配置的连接参数。界面外观由 {@link AppearanceSettings} 独立保存。
  */
 public record AppSettings(
         ModelProviderPreset provider,
         String baseUrl,
         String modelId,
         String apiKey,
-        AppTheme theme,
-        int zoomPercent,
         int contextWindowOverride
 ) {
 
-    public static final int DEFAULT_ZOOM = 100;
-
-    public AppSettings(ModelProviderPreset provider, String baseUrl, String modelId, String apiKey, AppTheme theme) {
-        this(provider, baseUrl, modelId, apiKey, theme, DEFAULT_ZOOM);
-    }
-
-    public AppSettings(ModelProviderPreset provider, String baseUrl, String modelId, String apiKey,
-                       AppTheme theme, int zoomPercent) {
-        this(provider, baseUrl, modelId, apiKey, theme, zoomPercent, 0);
+    public AppSettings(ModelProviderPreset provider, String baseUrl, String modelId, String apiKey) {
+        this(provider, baseUrl, modelId, apiKey, 0);
     }
 
     public AppSettings {
         if (contextWindowOverride < 0) throw new IllegalArgumentException("上下文窗口不能为负数");
-        if (zoomPercent < 80 || zoomPercent > 150) zoomPercent = DEFAULT_ZOOM;
         provider = provider == null ? ModelProviderPreset.DEEPSEEK : provider;
         baseUrl = baseUrl == null ? "" : baseUrl.trim();
         modelId = modelId == null ? "" : modelId.trim();
         apiKey = apiKey == null ? "" : apiKey.trim();
-        theme = theme == null ? AppTheme.LIGHT : theme;
     }
 
     public static AppSettings defaults() {
@@ -41,8 +28,7 @@ public record AppSettings(
                 ModelProviderPreset.DEEPSEEK,
                 ModelProviderPreset.DEEPSEEK.defaultBaseUrl(),
                 ModelProviderPreset.DEEPSEEK.defaultModelId(),
-                "",
-                AppTheme.LIGHT
+                ""
         );
     }
 
@@ -82,30 +68,20 @@ public record AppSettings(
         if (!apiKey.isBlank()) {
             return apiKey;
         }
-        String envName = provider.fallbackEnvVar();
-        if (envName != null && !envName.isBlank()) {
-            String envValue = System.getenv(envName);
-            if (envValue != null && !envValue.isBlank()) {
-                return envValue.trim();
-            }
-        }
-        return "";
+        String envName = presetEnvVar();
+        if (envName == null || envName.isBlank()) return "";
+        String value = System.getenv(envName);
+        return value == null ? "" : value.trim();
     }
 
     public boolean hasEnvFallbackApiKey() {
-        if (!apiKey.isBlank()) {
-            return false;
-        }
-        String envName = provider.fallbackEnvVar();
-        if (envName == null || envName.isBlank()) {
-            return false;
-        }
-        String envValue = System.getenv(envName);
-        return envValue != null && !envValue.isBlank();
+        if (!apiKey.isBlank()) return false;
+        String envName = presetEnvVar();
+        return envName != null && !envName.isBlank()
+                && System.getenv(envName) != null && !System.getenv(envName).isBlank();
     }
 
-    public AppSettings withTheme(AppTheme nextTheme) {
-        return new AppSettings(provider, baseUrl, modelId, apiKey, Objects.requireNonNull(nextTheme),
-                zoomPercent, contextWindowOverride);
+    private String presetEnvVar() {
+        return provider.fallbackEnvVar();
     }
 }

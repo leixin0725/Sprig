@@ -1,29 +1,34 @@
 package com.sprig.application;
 
 import com.sprig.domain.AppSettings;
+import com.sprig.domain.AppearanceSettings;
+import com.sprig.domain.ModelCatalog;
+import com.sprig.domain.ModelCatalog.Profile;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
-import com.sprig.domain.ModelCatalog;
-import com.sprig.domain.ModelCatalog.Profile;
 import java.util.function.Consumer;
 
 /**
- * 应用设置管理服务：负责读写设置并在更新时通知监听者。
+ * 应用设置管理服务：模型目录与全局外观独立维护，更新后统一通知。
  */
 public final class SettingsService {
 
     private final SettingsRepository repository;
     private volatile ModelCatalog catalog;
+    private volatile AppearanceSettings appearance;
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     private final List<Consumer<AppSettings>> changeListeners = new CopyOnWriteArrayList<>();
 
     public SettingsService(SettingsRepository repository) {
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
-        catalog = repository.loadCatalog();
+        SettingsSnapshot snapshot = repository.load();
+        catalog = snapshot.catalog();
+        appearance = snapshot.appearance();
     }
 
+    /** 当前生效的模型配置；界面外观请使用 {@link #appearance()}。 */
     public AppSettings getSettings() {
         return effective(null);
     }
@@ -32,7 +37,17 @@ public final class SettingsService {
         return catalog.effective(workspaceId).settings();
     }
 
-    public ModelCatalog catalog() { return catalog; }
+    public ModelCatalog catalog() {
+        return catalog;
+    }
+
+    public AppearanceSettings appearance() {
+        return appearance;
+    }
+
+    public SettingsSnapshot snapshot() {
+        return new SettingsSnapshot(catalog, appearance);
+    }
 
     public synchronized void select(String workspaceId, String id) {
         if (id == null && workspaceId == null || id != null && catalog.profiles().stream()
@@ -43,6 +58,7 @@ public final class SettingsService {
         refresh();
     }
 
+    /** 仅更新默认模型配置，保留独立保存的界面外观。 */
     public synchronized void updateSettings(AppSettings next) {
         updateSettings(new ModelCatalog(catalog.profiles().stream().map(profile ->
                 profile.id().equals(catalog.defaultId()) ? new Profile(profile.id(), profile.name(), next) : profile
@@ -50,27 +66,44 @@ public final class SettingsService {
     }
 
     public synchronized void updateSettings(ModelCatalog next) {
-        AppSettings appearance = next.effective(null).settings();
-        List<Profile> profiles = next.profiles().stream().map(profile -> new Profile(profile.id(),
-                profile.name().strip(), normalize(profile.settings(), appearance))).toList();
+        updateSettings(new SettingsSnapshot(next, appearance));
+    }
+
+    public synchronized void updateAppearance(AppearanceSettings next) {
+        updateSettings(new SettingsSnapshot(catalog, next));
+    }
+
+    public synchronized void updateSettings(SettingsSnapshot next) {
+        Objects.requireNonNull(next, "next settings must not be null");
+        ModelCatalog models = next.catalog();
+        List<Profile> profiles = models.profiles().stream().map(profile -> new Profile(profile.id(),
+                profile.name().strip(), normalize(profile.settings()))).toList();
         if (profiles.stream().anyMatch(profile -> profile.name().isBlank())
                 || profiles.stream().map(Profile::name).distinct().count() != profiles.size()) {
             throw new SprigException("显示名不能为空或重复");
         }
-        repository.save(new ModelCatalog(profiles, next.defaultId(), next.overrides()));
+        repository.save(new SettingsSnapshot(new ModelCatalog(profiles, models.defaultId(), models.overrides()),
+                next.appearance()));
         refresh();
     }
 
     public synchronized void refresh() {
-        catalog = repository.loadCatalog();
+        SettingsSnapshot snapshot = repository.load();
+        catalog = snapshot.catalog();
+        appearance = snapshot.appearance();
         for (Consumer<AppSettings> listener : changeListeners) listener.accept(getSettings());
         listeners.forEach(Runnable::run);
     }
 
-    public void addListener(Runnable listener) { listeners.add(listener); }
-    public void removeListener(Runnable listener) { listeners.remove(listener); }
+    public void addListener(Runnable listener) {
+        listeners.add(listener);
+    }
 
-    private AppSettings normalize(AppSettings next, AppSettings appearance) {
+    public void removeListener(Runnable listener) {
+        listeners.remove(listener);
+    }
+
+    private AppSettings normalize(AppSettings next) {
         Objects.requireNonNull(next, "settings must not be null");
         String effectiveUrl = next.effectiveBaseUrl();
         if (effectiveUrl.isBlank() || (!effectiveUrl.startsWith("http://") && !effectiveUrl.startsWith("https://"))) {
@@ -79,13 +112,8 @@ public final class SettingsService {
         if (next.effectiveModelId().isBlank()) {
             throw new SprigException("模型名称不能为空");
         }
-        return new AppSettings(
-                next.provider(),
-                effectiveUrl,
-                next.effectiveModelId(),
-                next.apiKey(),
-                appearance.theme(), appearance.zoomPercent(), next.contextWindowOverride()
-        );
+        return new AppSettings(next.provider(), effectiveUrl, next.effectiveModelId(),
+                next.apiKey(), next.contextWindowOverride());
     }
 
     public void addChangeListener(Consumer<AppSettings> listener) {
