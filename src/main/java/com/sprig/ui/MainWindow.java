@@ -28,11 +28,12 @@ public final class MainWindow extends BorderPane {
     final Sidebar sidebar;
     final Map<String, TopicNode> nodes = new LinkedHashMap<>();
     final SettingsService settingsService;
+    private final HomeView home;
+    private final HBox navigation = new HBox(8);
     private final WorkspaceService workspaces;
     private final WorkbenchState state;
-    private final String modeLabel;
+    final WindowSettings settings;
     private final Region titleDragArea = new Region();
-    private final Label lblModeBadge = new Label();
     private final TopicTreePanel tree = new TopicTreePanel(this::navigate);
     private final ComboBox<Workspace> selector = new ComboBox<>();
     private final PauseTransition autosave = new PauseTransition(Duration.millis(450));
@@ -40,7 +41,6 @@ public final class MainWindow extends BorderPane {
     private final Map<ContentKey, Runnable> running = new HashMap<>();
     private Workspace current;
     private boolean loading;
-    private boolean savingSettings;
     private final WindowSize windowSize;
     private final ScaledWorkbench scaledView;
 
@@ -54,7 +54,6 @@ public final class MainWindow extends BorderPane {
         this.chat = chat;
         this.settingsService = settingsService;
         this.themeManager = themes;
-        this.modeLabel = modeLabel;
         this.state = state;
         windowSize = new WindowSize(state.width(), state.height());
         tasks = new UiTasks(themes);
@@ -65,9 +64,11 @@ public final class MainWindow extends BorderPane {
         sidebar = new Sidebar(tree, filesPanel, bench);
         scaledView = new ScaledWorkbench(this, themes);
         scaledView.setZoom(settingsService.getSettings().zoomPercent());
+        settings = new WindowSettings(this, scaledView, modeLabel);
+        home = new HomeView(this, workspaces);
         initLayout();
         bindEvents();
-        start();
+        showHome();
     }
 
     private void initLayout() {
@@ -77,20 +78,18 @@ public final class MainWindow extends BorderPane {
         });
         selector.getStyleClass().add("workspace-selector");
         HBox.setHgrow(titleDragArea, Priority.ALWAYS);
-        HBox header = new HBox(8, Icons.glyph("layers"), selector,
+        navigation.setAlignment(Pos.CENTER_LEFT);
+        navigation.getChildren().addAll(Icons.button("house", "主页", this::goHome), selector,
                 Icons.button("plus", "新建工作区", this::newWorkspace),
                 Icons.button("pencil", "编辑工作区（重命名）", this::renameWorkspace),
-                Icons.button("trash-2", "删除工作区", this::deleteWorkspace), titleDragArea,
-                Icons.button("search", "快速打开 (Ctrl+P)", () -> WorkspaceKeys.quickOpen(this)),
-                Icons.button("settings", "模型及主题设置", this::openSettingsDialog));
+                Icons.button("trash-2", "删除工作区", this::deleteWorkspace),
+                Icons.button("search", "快速打开 (Ctrl+P)", () -> WorkspaceKeys.quickOpen(this)));
+        HBox header = new HBox(8, navigation, titleDragArea,
+                Icons.button("settings", "模型及主题设置", settings::open));
         header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("top-bar");
-        lblModeBadge.getStyleClass().add("mode-badge");
-        lblModeBadge.setMaxWidth(Double.MAX_VALUE);
-        updateModeBadge(settingsService.getSettings());
         setTop(header);
-        setCenter(sidebar);
-        setBottom(lblModeBadge);
+        setBottom(settings.badge);
     }
 
     private void bindEvents() {
@@ -107,15 +106,53 @@ public final class MainWindow extends BorderPane {
         WorkspaceKeys.install(this);
     }
 
-    private void start() {
-        setDisable(true);
+    private void goHome() {
+        if (loading || current == null || !bench.canLeave()) return;
+        save();
+        showHome();
+    }
+
+    private void showHome() {
+        loading = true;
+        bench.clear();
+        nodes.clear();
+        current = null;
+        filesPanel.showWorkspace(null);
+        selector.setValue(null);
+        showPage(true);
+        home.refresh(false);
+        loading = false;
+        setDisable(false);
+    }
+
+    private void showPage(boolean atHome) {
+        navigation.setVisible(!atHome);
+        navigation.setManaged(!atHome);
+        setCenter(atHome ? home : sidebar);
+        settings.refreshBadge();
+    }
+
+    void openFromHome(String id, HomeView.Pending pending) {
+        if (loading || current != null) return;
+        beginLoading();
         tasks.run(() -> {
-            workspaces.openOrCreateDefaultWorkspace();
-            return workspaces.listWorkspaces();
-        }, all -> {
-            selector.getItems().setAll(all);
-            switchTo(all.stream().filter(w -> w.id().equals(state.lastWorkspace())).findFirst().orElse(all.getFirst()));
-        }, this::loadFailed);
+            List<Workspace> all = workspaces.listWorkspaces();
+            Workspace target = all.stream().filter(ws -> ws.id().equals(id)).findFirst().orElse(null);
+            if (target == null) return () -> home.openFailed(new SprigException("工作区已删除"), true);
+            SceneData data = load(target);
+            if (pending != null) data.drafts().put(data.root().id(), pending.draft());
+            return () -> {
+                selector.getItems().setAll(all);
+                try {
+                    display(target, data);
+                } catch (RuntimeException failure) {
+                    showHome();
+                    home.openFailed(failure, false);
+                    return;
+                }
+                if (pending != null) home.submitFirst(pending);
+            };
+        }, Runnable::run, error -> home.openFailed(error, false));
     }
 
     private record SceneData(TopicNode root, List<TopicNode> nodes, Set<String> paths,
@@ -132,15 +169,14 @@ public final class MainWindow extends BorderPane {
 
     void moveFile(String from, String to) {
         if (from.equals(to) || loading) return;
-        if (!running.isEmpty()) {
+        if (running.keySet().stream().anyMatch(key -> key.workspace().equals(workspace()))) {
             tasks.error(new SprigException("请等待当前请求结束后再移动文件"));
             return;
         }
         if (!bench.canLeave()) return;
         Workspace ws = current;
         save();
-        loading = true;
-        setDisable(true);
+        beginLoading();
         tasks.run(() -> {
             String id = ws.id();
             files.moveFile(id, from, to, () -> {
@@ -157,12 +193,16 @@ public final class MainWindow extends BorderPane {
             return;
         }
         save();
-        loading = true;
-        setDisable(true);
+        beginLoading();
         tasks.run(() -> load(ws), data -> display(ws, data), this::loadFailed);
     }
 
-    private void loadFailed(Throwable error) {
+    private void beginLoading() {
+        loading = true;
+        setDisable(true);
+    }
+
+    void loadFailed(Throwable error) {
         selector.setValue(current);
         loading = false;
         setDisable(false);
@@ -172,6 +212,7 @@ public final class MainWindow extends BorderPane {
     private void display(Workspace ws, SceneData data) {
         bench.clear();
         current = ws;
+        showPage(false);
         selector.setValue(ws);
         drafts = new HashMap<>(data.drafts());
         filesPanel.showWorkspace(ws.id());
@@ -217,7 +258,7 @@ public final class MainWindow extends BorderPane {
         filesPanel.select(k != null && k.file() ? k.id() : null);
     }
 
-    String workspace() { return current.id(); }
+    String workspace() { return current == null ? null : current.id(); }
     ContentKey topic(String id) { return new ContentKey(workspace(), false, id); }
     ContentKey file(String path) { return new ContentKey(workspace(), true, path); }
     String title(ContentKey key) {
@@ -287,7 +328,7 @@ public final class MainWindow extends BorderPane {
             tasks.error(new SprigException("请先停止当前工作区的对话请求，或等待请求完成。"));
             return;
         }
-        String next = selector.getItems().size() == 1 ? "删除后将新建默认工作区。" : "";
+        String next = selector.getItems().size() == 1 ? "删除后将返回空主页。" : "";
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
                 "将永久删除全部话题、对话、草稿、认知文件和工作区目录，无法撤销。" + next);
         alert.setHeaderText("删除工作区「" + target.name() + "」？");
@@ -297,17 +338,18 @@ public final class MainWindow extends BorderPane {
         ((Button) alert.getDialogPane().lookupButton(ButtonType.CANCEL)).setDefaultButton(true);
         themeManager.styleDialog(alert);
         if (alert.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK || !bench.canLeave()) return;
-        loading = true;
-        setDisable(true);
+        beginLoading();
         tasks.run(() -> {
             // 先验证接替的工作区可打开，避免删除后仍展示已失效的页面。
             Workspace replacement = workspaces.replacementFor(target.id());
-            SceneData data = load(replacement);
+            SceneData data = replacement == null ? null : load(replacement);
             var remaining = workspaces.listWorkspaces().stream().filter(ws -> !ws.id().equals(target.id())).toList();
             boolean cleaned = workspaces.deleteWorkspace(target.id());
             return () -> {
                 selector.getItems().setAll(remaining);
-                display(replacement, data);
+                if (replacement == null) showHome();
+                else display(replacement, data);
+                tasks.run(() -> { settingsService.refresh(); return true; }, ignored -> {});
                 if (!cleaned) tasks.error(new SprigException("工作区记录已删除，请关闭占用文件的程序并手动清理目录 "
                         + target.rootRelativePath()));
             };
@@ -317,8 +359,7 @@ public final class MainWindow extends BorderPane {
     private void renameWorkspace() {
         Workspace target = current;
         prompt("重命名工作区", target.name()).ifPresent(name -> {
-            loading = true;
-            setDisable(true);
+            beginLoading();
             tasks.run(() -> workspaces.renameWorkspace(target.id(), name), renamed -> {
                 current = renamed;
                 selector.getItems().remove(target);
@@ -376,7 +417,7 @@ public final class MainWindow extends BorderPane {
 
     void refreshNodes(String ws, Runnable after) {
         tasks.run(() -> topics.listAllNodes(ws), all -> {
-            if (!workspace().equals(ws)) return;
+            if (!ws.equals(workspace())) return;
             setNodes(all);
             refreshFiles();
             after.run();
@@ -385,7 +426,7 @@ public final class MainWindow extends BorderPane {
 
     private void modify(TopicNode node, Runnable action) {
         tasks.run(() -> { action.run(); return topics.listAllNodes(node.workspaceId()); }, all -> {
-            if (!workspace().equals(node.workspaceId())) return;
+            if (!node.workspaceId().equals(workspace())) return;
             setNodes(all);
             refreshFiles();
         });
@@ -423,22 +464,22 @@ public final class MainWindow extends BorderPane {
     }
 
     private void save() {
-        if (loading || current == null) return;
+        if (loading) return;
         autosave.stop();
         String ws = workspace();
         var layout = bench.layout;
-        var snapshot = new WorkbenchState.Snapshot(layout.root, layout.active.selected, sidebar.shown(), sidebar.savedWidth());
-        Runnable persist = state.capture(ws, snapshot, drafts);
-        if (getScene() == null || getScene().getWindow() == null) {
-            tasks.run(() -> { persist.run(); return true; }, ignored -> {});
-            return;
-        }
+        Runnable persist = ws == null ? () -> {} : state.capture(ws,
+                new WorkbenchState.Snapshot(layout.root, layout.active.selected, sidebar.shown(), sidebar.savedWidth()), drafts);
         double width = windowSize.width();
         double height = windowSize.height();
         tasks.run(() -> { persist.run(); state.window(width, height, ws); return true; }, ignored -> {});
     }
 
+    boolean canClose() { return !isDisabled() && bench.canLeave(); }
+
     void stop() {
+        settings.dispose();
+        home.dispose();
         save();
         loading = true;
         running.values().forEach(Runnable::run);
@@ -451,37 +492,6 @@ public final class MainWindow extends BorderPane {
 
     void installWindowBar(javafx.stage.Stage stage, javafx.scene.Scene scene) {
         new WindowBar(stage, scene, (HBox) getTop(), titleDragArea, themeManager, windowSize);
-    }
-
-    void openSettingsDialog() {
-        if (savingSettings) return;
-        SettingsDialog dialog = new SettingsDialog(settingsService, themeManager, scaledView::setZoom);
-        dialog.showAndWait().ifPresent(updated -> {
-            savingSettings = true;
-            tasks.run(() -> {
-                settingsService.updateSettings(updated);
-                return settingsService.getSettings();
-            }, saved -> {
-                savingSettings = false;
-                themeManager.setTheme(saved.theme());
-                updateModeBadge(saved);
-            }, error -> {
-                savingSettings = false;
-                AppSettings previous = settingsService.getSettings();
-                themeManager.setTheme(previous.theme());
-                scaledView.setZoom(previous.zoomPercent());
-                tasks.error(error);
-            });
-        });
-    }
-
-    private void updateModeBadge(AppSettings settings) {
-        if (settings == null || modeLabel.contains("预览")) {
-            lblModeBadge.setText(modeLabel);
-            return;
-        }
-        lblModeBadge.setText(modeLabel + " · " + settings.provider().displayName()
-                + " (" + settings.effectiveModelId() + ")");
     }
 
 }

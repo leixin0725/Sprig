@@ -49,7 +49,7 @@ final class ModelMenu extends MenuButton {
             addChoice(group, profile.name(), profile.id(), Objects.equals(selection, profile.id()));
         }
         MenuItem manage = new MenuItem("管理模型…");
-        manage.setOnAction(event -> window.openSettingsDialog());
+        manage.setOnAction(event -> window.settings.open());
         getItems().addAll(new SeparatorMenuItem(), manage);
     }
 

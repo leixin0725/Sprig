@@ -41,6 +41,7 @@ public final class WorkbenchScenario {
         });
         try {
             start(data);
+            HomeScenario.checkHome(w, ctx, data);
             String ws = fx(w::workspace);
             String parent = fx(() -> w.bench.layout.active.selected.id());
             var child = ctx.topicTreeService().createChildNode(ws, parent, "第二话题");
@@ -60,7 +61,9 @@ public final class WorkbenchScenario {
             checkSending(a, b);
             if (Boolean.getBoolean("sprig.test.drag")) assertEquals(3, ctx.chatService().fileSources(parent).size());
             checkInlineActions(data, a);
+            HomeScenario.cancelLeave(w, file, a);
             checkSplit(a, b, file);
+            HomeScenario.checkMenus(w, ctx);
             waitFor(() -> w.lookupAll(".web-view").stream().filter(v -> v.isVisible() && v instanceof WebView web
                     && web.getEngine().getDocument() != null).count() >= 3);
             fx(() -> {
@@ -76,6 +79,7 @@ public final class WorkbenchScenario {
             fx(() -> { w.sidebar.toggle(); return null; });
             stop();
             start(data);
+            HomeScenario.openRecent(w, "回归工作区");
             fx(() -> {
                 assertEquals(3, w.bench.layout.groups().size());
                 assertFalse(w.sidebar.shown());
@@ -119,9 +123,13 @@ public final class WorkbenchScenario {
             try {
                 var total = new com.sprig.domain.UsageTotals(2, 1, 1000L, 200L, 750L, 1000, 150);
                 var last = new com.sprig.domain.CallUsage(2, "test", 1000, 950, 10, 750, 100, 0, 2, 3, 4, 1);
+                bar.capacity(1000);
                 bar.update(new com.sprig.domain.UsageSnapshot(total, total, total, last));
                 assertTrue(((javafx.scene.control.Label) bar.getChildren().getFirst()).getText().contains("75%"));
                 assertTrue(bar.getChildren().getLast().getStyleClass().contains("usage-danger"));
+                bar.capacity(2000);
+                assertFalse(bar.getChildren().getLast().getStyleClass().contains("usage-danger"));
+                assertEquals(1000, last.capacity());
                 checkUsageCards(bar);
                 theme.setTheme(AppTheme.DARK);
                 bar.resize(270, 42);
@@ -495,7 +503,7 @@ public final class WorkbenchScenario {
             stage.show();
             return null;
         });
-        waitFor(() -> !w.isDisabled() && w.bench.current() != null);
+        waitFor(() -> !w.isDisabled() && w.getCenter() instanceof HomeView);
     }
 
     private static void stop() throws Exception {
@@ -503,7 +511,7 @@ public final class WorkbenchScenario {
         ctx.close();
     }
 
-    private static void waitFor(Callable<Boolean> condition) throws Exception {
+    static void waitFor(Callable<Boolean> condition) throws Exception {
         long limit = System.nanoTime() + Duration.ofSeconds(15).toNanos();
         while (!fx(condition)) {
             if (FAILURE.get() != null) throw new AssertionError(FAILURE.get());
@@ -512,7 +520,7 @@ public final class WorkbenchScenario {
         }
     }
 
-    private static <T> T fx(Callable<T> action) throws Exception {
+    static <T> T fx(Callable<T> action) throws Exception {
         FutureTask<T> task = new FutureTask<>(action);
         Platform.runLater(task);
         return task.get(20, TimeUnit.SECONDS);

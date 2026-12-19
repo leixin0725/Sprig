@@ -16,7 +16,7 @@ final class WorkspaceKeys {
     }
 
     private static void handle(MainWindow w, KeyEvent event) {
-        if (!event.isControlDown() || event.isAltDown() || event.isShiftDown() || event.isMetaDown()) return;
+        if (w.workspace() == null || !event.isControlDown() || event.isAltDown() || event.isShiftDown() || event.isMetaDown()) return;
         Workbench bench = w.bench;
         var layout = bench.layout;
         KeyCode key = event.getCode();

@@ -2,7 +2,6 @@ package com.sprig.ui;
 
 import com.sprig.bootstrap.SprigContext;
 import javafx.application.Application;
-import javafx.application.Platform;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
 
@@ -51,15 +50,13 @@ public final class SprigApp extends Application {
         stage.setMinHeight(520);
         stage.setScene(scene);
         stage.setOnCloseRequest(e -> {
-            if (!root.bench.canLeave()) e.consume();
+            if (!root.canClose()) e.consume();
         });
         stage.show();
 
         if (smokeExit) {
-            // 预览也要等工作区异步加载完毕，才能发现初始化错误。
-            root.disabledProperty().addListener((o, old, disabled) -> {
-                if (!disabled) Platform.runLater(stage::close);
-            });
+            // 预览也要等主页异步加载完毕，才能发现初始化错误。
+            root.tasks.run(() -> true, ready -> stage.close());
         }
     }
 

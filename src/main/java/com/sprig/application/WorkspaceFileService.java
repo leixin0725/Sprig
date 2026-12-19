@@ -324,30 +324,36 @@ public final class WorkspaceFileService {
     }
 
     public WorkspaceFileEntry importFile(String workspaceId, String targetRelativeDir, Path externalSource) {
+        String content = readImportSource(externalSource);
+        String fileName = externalSource.getFileName().toString();
+        String dir = (targetRelativeDir == null || targetRelativeDir.isBlank()) ? "files" : targetRelativeDir.trim();
+        String relTarget = dir.endsWith("/") ? dir + fileName : dir + "/" + fileName;
+        int dot = relTarget.lastIndexOf('.');
+        for (int n = 1; ; n++) {
+            String path = n == 1 ? relTarget : relTarget.substring(0, dot) + " (" + n + ")" + relTarget.substring(dot);
+            try {
+                return write(workspaceId, path, content, null, true);
+            } catch (SprigException ex) {
+                if (!(ex.getCause() instanceof java.nio.file.FileAlreadyExistsException)) throw ex;
+            }
+        }
+    }
+
+    static String readImportSource(Path externalSource) {
         Objects.requireNonNull(externalSource, "externalSource must not be null");
         if (!Files.isRegularFile(externalSource)) {
             throw new SprigException("导入源文件不存在: " + externalSource);
         }
         String fileName = externalSource.getFileName().toString();
         if (!isSupportedTextFile(fileName)) {
-            throw new SprigException("不支持该文本格式");
+            throw new SprigException("不支持该文本格式: " + fileName);
         }
-        String dir = (targetRelativeDir == null || targetRelativeDir.isBlank()) ? "files" : targetRelativeDir.trim();
-        String relTarget = dir.endsWith("/") ? dir + fileName : dir + "/" + fileName;
         try {
             String content = Files.readString(externalSource, StandardCharsets.UTF_8);
-            if (content.indexOf(0) >= 0) throw new SprigException("不能导入二进制文件");
-            int dot = relTarget.lastIndexOf('.');
-            for (int n = 1; ; n++) {
-                String path = n == 1 ? relTarget : relTarget.substring(0, dot) + " (" + n + ")" + relTarget.substring(dot);
-                try {
-                    return write(workspaceId, path, content, null, true);
-                } catch (SprigException ex) {
-                    if (!(ex.getCause() instanceof java.nio.file.FileAlreadyExistsException)) throw ex;
-                }
-            }
+            if (content.indexOf(0) >= 0) throw new SprigException("不能导入二进制文件: " + fileName);
+            return content;
         } catch (java.nio.charset.MalformedInputException ex) {
-            throw new SprigException("请使用 UTF-8 编码", ex);
+            throw new SprigException("请使用 UTF-8 编码: " + fileName, ex);
         } catch (IOException ex) {
             throw new SprigException("导入文件失败: " + ex.getMessage(), ex);
         }

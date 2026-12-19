@@ -1,11 +1,18 @@
 package com.sprig.application;
 
+import com.sprig.domain.ContextReference;
+import com.sprig.domain.ReferenceScope;
+import com.sprig.domain.ReferenceTargetType;
 import com.sprig.domain.TopicNode;
 import com.sprig.domain.Workspace;
+import com.sprig.domain.WorkspacePreview;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -38,7 +45,7 @@ public final class WorkspaceService {
         return name;
     }
 
-    public Workspace renameWorkspace(String id, String rawName) {
+    public synchronized Workspace renameWorkspace(String id, String rawName) {
         String name = normalizeName(rawName);
         Workspace ws = requireWorkspace(id);
         if (ws.name().equals(name)) return ws;
@@ -50,7 +57,7 @@ public final class WorkspaceService {
     public Workspace replacementFor(String id) {
         requireWorkspace(id);
         return listWorkspaces().stream().filter(ws -> !ws.id().equals(id)).findFirst()
-                .orElseGet(() -> createWorkspace("默认工作区"));
+                .orElse(null);
     }
 
     public boolean deleteWorkspace(String id) {
@@ -67,10 +74,47 @@ public final class WorkspaceService {
         return workspaceRepository.findById(id).orElseThrow(() -> new SprigException("工作区不存在"));
     }
 
-    public Workspace createWorkspace(String rawName) {
+    public List<WorkspacePreview> recentWorkspaces(boolean all) {
+        return workspaceRepository.recentWorkspaces(all ? -1 : 6);
+    }
+
+    /** 创建完成后文件可能已移动，保留成功引用供用户手动补发。 */
+    public record FirstMessage(Workspace workspace, List<ContextReference> references, List<String> failures) {}
+
+    public FirstMessage prepareFirstMessage(List<Path> paths, WorkspaceFileService files) {
+        List<Path> sources = paths.stream().map(Path::toAbsolutePath).map(Path::normalize).distinct().toList();
+        sources.forEach(WorkspaceFileService::readImportSource);
+        String rootId = "node-" + UUID.randomUUID();
+        Workspace workspace = createNextWorkspace(rootId);
+        List<ContextReference> references = new ArrayList<>();
+        List<String> failures = new ArrayList<>();
+        for (Path source : sources) {
+            try {
+                WorkspaceFileService.WorkspaceFileEntry entry = files.importFile(workspace.id(), "files", source);
+                references.add(new ContextReference("tmp-" + UUID.randomUUID(), rootId, ReferenceTargetType.FILE,
+                        entry.relativePath(), entry.name(), ReferenceScope.TEMPORARY, Instant.now()));
+            } catch (RuntimeException ex) {
+                failures.add(source.getFileName() + "（" + ex.getMessage() + "）");
+            }
+        }
+        return new FirstMessage(workspace, List.copyOf(references), List.copyOf(failures));
+    }
+
+    private synchronized Workspace createNextWorkspace(String rootId) {
+        HashSet<String> names = new HashSet<>();
+        for (Workspace workspace : listWorkspaces()) names.add(workspace.name());
+        String name = "新工作区";
+        for (int suffix = 2; names.contains(name); suffix++) name = "新工作区 (" + suffix + ")";
+        return createWorkspace(name, rootId);
+    }
+
+    public synchronized Workspace createWorkspace(String rawName) {
+        return createWorkspace(rawName, "node-" + UUID.randomUUID());
+    }
+
+    private Workspace createWorkspace(String rawName, String rootNodeId) {
         String name = normalizeName(rawName);
         String workspaceId = "ws-" + UUID.randomUUID();
-        String rootNodeId = "node-" + UUID.randomUUID();
         String wsRelPath = "workspaces/" + workspaceId;
         String nodeRelPath = "nodes/" + rootNodeId;
         Instant now = Instant.now();

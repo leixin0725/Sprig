@@ -174,3 +174,23 @@
     -fx-text-fill: -sprig-surface; -fx-font-weight: bold;
 }
 *:file-over { -fx-border-color: -sprig-accent; -fx-border-width: 2; -fx-border-radius: 8; }
+
+.home, .home > .viewport { -fx-background-color: -fx-background; }
+.home-title { -fx-font-family: "SprigSC600"; -fx-font-size: 1.85em; }
+.home-heading { -fx-font-family: "SprigSC600"; }
+.home .composer { -fx-background-insets: 0; -fx-border-insets: 0; -fx-padding: 1em; }
+.home-row {
+    -fx-background-color: -sprig-surface; -fx-padding: 10 14;
+    -fx-border-width: 1; -fx-border-color: transparent; -fx-cursor: hand;
+}
+.home-row:hover { -fx-background-color: -sprig-hover; }
+.home-row:focused { -fx-border-color: -sprig-accent; }
+.home-summary { -fx-opacity: .75; -fx-max-height: 2.65em; }
+
+.composer .menu-button {
+    -fx-background-color: -sprig-surface; -fx-background-radius: 6;
+    -fx-border-color: transparent; -fx-border-radius: 6; -fx-cursor: hand;
+}
+.composer .menu-button:hover, .composer .menu-button:showing { -fx-background-color: -sprig-hover; }
+.composer .menu-button:focused { -fx-border-color: -sprig-accent; }
+.composer .menu-button > .label { -fx-text-fill: -fx-text-background-color; }
