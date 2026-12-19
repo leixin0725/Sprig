@@ -30,7 +30,7 @@
 
 | 原件 | 管理/导入 | 读取与定位 | 检索 | 生成 | 受限修改 | 视觉输入 |
 | --- | --- | --- | --- | --- | --- | --- |
-| PDF | 是 | 页数/物理页（1 起）/印刷页标签/书签目录/文字层；`page:N`、`pages:N-M`、`page:N@offset` | 书签与按页正文定位（页内一条，标目录书签/正文）、范围限定与命中/字符预算续搜、目录误命中可区分 | `create` 纯文本中文 PDF（嵌入 `SprigSC400.ttf` 子集，写入前检测缺字，重开抽字核对） | `extract_pages`、`merge_pages`、`reorder_pages`、`fill_form`（普通非只读文本/复选框；密码、只读、未知/重名字段、按钮/单选/下拉/签名/JS 拒绝） | `page:N` / `pages:N-M` 栅格化为 PNG（≤144 DPI、像素/字节预算）；扫描页按需识别 |
+| PDF | 是 | 页数/物理页（1 起）/印刷页标签/书签目录/文字层；`page:N`、`pages:N-M`、`page:N@offset` | 书签与按页正文定位（页内一条，标目录书签/正文）、范围限定与命中/字符预算续搜、目录误命中可区分 | `create` 纯文本中文 PDF（嵌入 `SprigSC400.ttf` 子集，写入前检测缺字，重开抽字核对） | `extract_pages`、`merge_pages`、`reorder_pages`、`fill_form`（普通非只读文本/复选框；密码、只读、未知/重名字段、按钮/单选/下拉/签名/JS 拒绝） | `page:N` / `pages:N-M` 栅格化为 PNG（通常 144 DPI，疑难公式或编码异常最高 180 DPI，受像素及字节预算约束）；扫描页按需识别 |
 | DOCX | 是 | 标题路径/段落序号/表格行列/合并锚点/内嵌图片/页眉页脚；无稳定分页不编页码；`paragraph:N-M`、`table:T!A1:C4`、`paragraph:N@offset`、`header:N`、`footer:N`、`image:N` | 段落/标题/表格锚点/页眉页脚，范围限定、命中/字符预算续搜 | `create` 纯文本段（可选标题 Heading1） | `replace_text`（唯一匹配、单 run、非修订/复杂域）、`set_table_cell`（简单单段单元格，保留样式） | 无整页渲染；`image:N`/`images:N-M` 提交嵌图并缩放为 PNG |
 | DOC | 只读导入 | 段落/长段 `@offset`；HWPF 尽力提取表格（`table:T`、`table:T!A1:C4`），物理单元格顺序，合并/嵌套可能不完整并在 missing 说明；页眉页脚不读取 | 段落（含表格段落，kind=表格），范围与续搜 | 否 | 拒绝（首期只读） | `image:N` 提取可解码嵌图；WMF/EMF 等列 missing；整页不支持 |
 | XLSX | 是 | 工作表名、A1 范围、显示值/公式/缓存值/可能失效提示；`sheet:名称!A1:D20`、`sheet:名称`、行续读；大表流式读取 | 显示值/公式/工作表，按 sheet/range 定位，记录已查范围 | `create` JSON/TSV 多表 | `set_cell`（公式默认保护，旧值校验，文本/公式/数字/布尔）、`append_row`；大表超预算拒写 | 不适用 |
@@ -113,6 +113,14 @@
 - **临时文件**：导入在 workspace 根下 `.sprig-import-*` 暂存再原子移入目标；修改在目标目录 `.sprig-edit-*` 暂存；均不出现在文件列表，正常/失败后清理。
 - **路径与归档**：只允许 `files/` 或未归档节点目录；真实路径/符号链接越界校验；归档节点资源从新工具与列表排除；`cognition.md` 删除保护保留。
 
+## PDF 阅读与检索
+
+[PdfReadingStripper](../src/main/java/com/sprig/document/pdf/PdfReadingStripper.java) 复用 PDFBox 的字形表，按字体恢复 SymbolMT 和已核实的 MT-Extra 字符。预览、正文与检索使用同一阅读文本，PDF 创建及页面操作仍用原始文字层校验。页内偏移针对当前阅读文本，升级前取得的游标应从对应页重新读取。
+
+- 数学文本按字符位置、字号和基线绑定单字符上下标，示例为 `X_1^2`。存在描边路径的数学页保留线性文字并提示核对，避免将分母误作指数。
+- 阅读与搜索按物理页合并同类提示。未知私用字形、复杂公式和未转写图形分别标注。图片面积按绘制矩阵估算，矢量图形按绘图指令密度判断。提示属于启发式判断，未触发提示也不能保证公式完整。
+- 对整页背景、图形与公式混排、旋转文字、嵌套结构和特殊字体，可能发生误报或漏报。抽取结果不提供通用 LaTeX 转写。精确引用应结合原页核对。
+
 ## 视觉识别
 
 - 仅使用本轮已配置模型；不捆绑 OCR/权重/推理服务，不自动切换提供商。`AppSettings.supportsVision()` 对常见模型名自动判断（DeepSeek 文本模型默认不支持、OpenAI `gpt-4o/4.1/5` 系列、Qwen VL/Omni、自定义端点中的 vision/vl/omni/gemini/claude 等），也可在模型设置中显式设为“支持图片输入/不支持图片输入”（`Boolean visionCapable`，NULL 为自动）。
@@ -134,6 +142,16 @@
 详见 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) 与[运行时依赖清单](runtime-dependencies.txt)。新增直接依赖版本锁定在 [pom.xml](../pom.xml)：PDFBox 3.0.8、POI 5.5.1（ooxml + scratchpad）、ODFDOM 0.13.0、TwelveMonkeys 3.15.3、`log4j-to-slf4j` 2.24.3（复用现有 SLF4J，不引入第二套日志实现）。
 
 ## 验证记录
+
+### 抽样分布课件回归
+
+PowerPoint 导出的《第6-3讲 抽样分布》包含 SymbolMT 私用区编码和按坐标分散绘制的上下标。对照 44 页原始渲染和 PDFBox 抽取结果，原先有 28 页触发乱码提示，另有 5 页无文字层。增强阅读后 11 页仍含未恢复字符，私用区字符从 425 个降至 139 个，主要为大型括号部件。该指标不代表公式准确率。
+
+- 第 4 页核心表达式经去空白比对为 `χ^2=X_1^2+X_2^2+⋯+X_n^2`。搜索 χ、μ、σ 分别首次命中第 4、10、10 页。
+- 第 11 页的标准化表达式有结构提示。第 31、33 页有图形提示。第 7、8、9、16、22 页无正文。
+- 本地按每批 4 页渲染全部 44 页，共 96,422,400 像素、8,373,096 字节 PNG。PDFBox 对 Calibri 的三处缺失字形发出警告。未向模型发送课件，未测端到端公式正确率或供应商计费 Token。
+
+### 既有验证记录
 
 环境：Windows 11（amd64）、Temurin JDK 21.0.13.1、Maven 3.9.16（`mvnw.cmd`），基线 `main` 提交 `948958cece71de6f10b8ad79c76dde21f3e3fd29`，实现分支 `004-common-files`。以下均为 2026-12-19 本机实测；未执行项明确标注。
 

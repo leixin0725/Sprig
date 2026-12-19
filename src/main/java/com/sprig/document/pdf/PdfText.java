@@ -13,7 +13,7 @@ final class PdfText {
 
     private static final String CONTROL_CHARS = "[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]";
 
-    record PageText(int page, String text, String error, boolean garbled) {
+    record PageText(int page, String text, String error, boolean garbled, String caution, boolean drawing) {
         boolean failed() {
             return error != null;
         }
@@ -27,8 +27,15 @@ final class PdfText {
     }
 
     static PageText extract(PDDocument document, int page) {
+        return extract(document, page, new PDFTextStripper());
+    }
+
+    static PageText read(PDDocument document, int page) {
+        return extract(document, page, new PdfReadingStripper());
+    }
+
+    private static PageText extract(PDDocument document, int page, PDFTextStripper stripper) {
         try {
-            PDFTextStripper stripper = new PDFTextStripper();
             stripper.setSortByPosition(true);
             stripper.setStartPage(page);
             stripper.setEndPage(page);
@@ -36,9 +43,14 @@ final class PdfText {
             String normalized = TextSlicing.normalizeNewlines(raw == null ? "" : raw);
             boolean garbled = looksGarbled(normalized);
             String cleaned = normalized.replaceAll(CONTROL_CHARS, "").strip();
-            return new PageText(page, cleaned, null, garbled);
+            if (stripper instanceof PdfReadingStripper reading) {
+                return new PageText(page, cleaned, null,
+                        garbled || cleaned.codePoints().anyMatch(PdfReadingStripper::privateUse),
+                        reading.caution(), reading.hasDrawing());
+            }
+            return new PageText(page, cleaned, null, garbled, "", false);
         } catch (IOException | RuntimeException ex) {
-            return new PageText(page, "", PdfFiles.friendly(ex), false);
+            return new PageText(page, "", PdfFiles.friendly(ex), false, "", false);
         }
     }
 

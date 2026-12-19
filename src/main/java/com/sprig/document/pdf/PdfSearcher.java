@@ -55,20 +55,18 @@ final class PdfSearcher {
             collectOutlineHits(outline, scope.range(), needle, cap, allHits);
             List<Integer> failedPages = new ArrayList<>();
             List<Integer> blankPages = new ArrayList<>();
-            List<Integer> garbledPages = new ArrayList<>();
+            PdfPageHints hints = new PdfPageHints();
             for (int page = scope.range().first(); page <= scope.range().last(); page++) {
-                PdfText.PageText pageText = PdfText.extract(document, page);
+                PdfText.PageText pageText = PdfText.read(document, page);
                 if (pageText.failed()) {
                     failedPages.add(page);
                     continue;
                 }
                 if (!pageText.hasText()) {
-                    blankPages.add(page);
+                    if (pageText.drawing()) blankPages.add(page);
                     continue;
                 }
-                if (pageText.garbled()) {
-                    garbledPages.add(page);
-                }
+                hints.add(pageText);
                 int index = pageText.text().toLowerCase(Locale.ROOT).indexOf(needle);
                 if (index < 0) {
                     continue;
@@ -76,7 +74,8 @@ final class PdfSearcher {
                 allHits.add(new DocumentSearchHit(PdfReader.pageLocation(page), pageTitle(page, labels.at(page)),
                         bodyExcerpt(pageText.text(), index, keyword, cap), KIND_BODY));
             }
-            addMissing(missing, scope.range(), failedPages, blankPages, garbledPages);
+            addMissing(missing, scope.range(), failedPages, blankPages);
+            missing.addAll(hints.messages());
             return slice(allHits, scope, pageCount, request, missing);
         } catch (java.io.IOException ex) {
             throw PdfFiles.closeFailure(ex, file);
@@ -189,7 +188,7 @@ final class PdfSearcher {
     }
 
     private static void addMissing(List<String> missing, PdfPageRanges.PageRange range, List<Integer> failedPages,
-                                   List<Integer> blankPages, List<Integer> garbledPages) {
+                                   List<Integer> blankPages) {
         if (!failedPages.isEmpty()) {
             missing.add("第 " + joinLimited(failedPages, 5) + " 页文字抽取失败（可能乱码或字体缺少 Unicode 映射），未参与正文匹配；可用 mode=visual 识别");
         }
@@ -199,9 +198,6 @@ final class PdfSearcher {
             } else {
                 missing.add("检索范围内第 " + joinLimited(blankPages, 8) + " 页无文字层，未参与正文匹配；可用 mode=visual, location=page:N 进一步识别");
             }
-        }
-        if (!garbledPages.isEmpty()) {
-            missing.add("第 " + joinLimited(garbledPages, 6) + " 页抽取文本可能乱码，正文匹配可能不完整；可用 mode=visual 核对");
         }
     }
 

@@ -59,8 +59,9 @@ final class PdfReader {
             }
             List<PdfText.PageText> samples = new ArrayList<>();
             for (int page : inspectSamplePages(pageCount)) {
-                PdfText.PageText text = PdfText.extract(document, page);
+                PdfText.PageText text = PdfText.read(document, page);
                 samples.add(text);
+                if (text.hasText() && !text.caution().isEmpty()) warnings.add("第 " + page + " 页" + text.caution());
                 if (text.failed()) {
                     missing.add(PdfText.extractFailedMessage(page));
                 } else if (!text.hasText()) {
@@ -246,6 +247,7 @@ final class PdfReader {
     private Chunk readPages(PDDocument document, int startPage, int endPage, int startOffset, int maxChars) {
         List<DocumentFragment> fragments = new ArrayList<>();
         List<String> missing = new ArrayList<>();
+        PdfPageHints hints = new PdfPageHints();
         int remaining = maxChars;
         int page = startPage;
         int offset = startOffset;
@@ -253,7 +255,7 @@ final class PdfReader {
         boolean partialLastPage = false;
         String continuation = null;
         while (page <= endPage) {
-            PdfText.PageText pageText = PdfText.extract(document, page);
+            PdfText.PageText pageText = PdfText.read(document, page);
             if (pageText.failed()) {
                 if (offset > 0) {
                     throw new SprigException("续读游标已失效：第 " + page + " 页无法抽取文字，请重新读取该页");
@@ -271,17 +273,13 @@ final class PdfReader {
                 if (offset > 0) {
                     throw new SprigException("续读游标已失效：第 " + page + " 页没有文字层，请重新读取该页");
                 }
-                missing.add(PdfText.noTextMessage(page));
+                missing.add(pageText.drawing() ? PdfText.noTextMessage(page)
+                        : "第 " + page + " 页无文字层，未发现可见内容");
                 lastCoveredPage = page;
                 page++;
                 continue;
             }
-            List<String> pageMissing = new ArrayList<>();
-            if (pageText.garbled()) {
-                String note = PdfText.garbledMessage(page);
-                missing.add(note);
-                pageMissing.add(note);
-            }
+
             if (offset >= text.length()) {
                 lastCoveredPage = page;
                 page++;
@@ -291,7 +289,8 @@ final class PdfReader {
             int available = text.length() - offset;
             if (available <= remaining) {
                 String body = text.substring(offset);
-                fragments.add(new DocumentFragment(pageLocation(page), body, TEXT_LAYER, pageMissing, true));
+                hints.add(pageText);
+                fragments.add(new DocumentFragment(pageLocation(page), body, TEXT_LAYER, List.of(), true));
                 remaining -= body.length();
                 lastCoveredPage = page;
                 page++;
@@ -308,13 +307,15 @@ final class PdfReader {
             }
             int cut = smartCut(text, offset, remaining);
             String body = text.substring(offset, cut);
-            fragments.add(new DocumentFragment(pageLocation(page), body, TEXT_LAYER, pageMissing, false));
+            hints.add(pageText);
+            fragments.add(new DocumentFragment(pageLocation(page), body, TEXT_LAYER, List.of(), false));
             remaining -= body.length();
             lastCoveredPage = page;
             continuation = cursor(page, cut, endPage);
             partialLastPage = true;
             break;
         }
+        missing.addAll(hints.messages());
         return new Chunk(List.copyOf(fragments), List.copyOf(missing), continuation == null, continuation,
                 lastCoveredPage, partialLastPage);
     }

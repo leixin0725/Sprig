@@ -23,12 +23,14 @@ import java.util.Locale;
 
 /**
  * 按需把 PDF 页面栅格化为 PNG，仅作为本次模型输入留在内存：不写缓存、日志或磁盘持久文件。
- * DPI 上限 144（缩放 2.0），并优先按 maxPixelsPerImage 降低缩放；总字节超过 maxTotalBytes 的页写入 missing 而不返回。
+ * 一般页面 144 DPI，疑难公式最高 180 DPI，并优先按 maxPixelsPerImage 降低缩放；总字节超过 maxTotalBytes 的页写入 missing 而不返回。
  */
 final class PdfVisualRenderer {
 
     private static final float MAX_DPI = 144f;
     private static final float MAX_SCALE = MAX_DPI / 72f;
+    private static final int MATH_DPI = 180;
+    private static final float MATH_SCALE = MATH_DPI / 72f;
     private static final String BASE_NOTE = "以上图片由 PDFBox 对源 PDF 页面栅格化得到，仅用于本次模型输入，不写入缓存、日志或磁盘，也不进入检索缓存；渲染效果可能与阅读器显示略有差异。";
 
     private record Png(byte[] bytes, int width, int height) {
@@ -101,9 +103,11 @@ final class PdfVisualRenderer {
                 missing.add("第 " + page + " 页因总字节预算已用尽未渲染；可减少页数或提高 maxTotalBytes");
                 continue;
             }
+            PdfText.PageText evidence = PdfText.read(document, page);
+            boolean smallMath = evidence.caution().contains("公式") || evidence.garbled();
             Rendered rendered;
             try {
-                rendered = renderPage(renderer, document.getPage(page - 1), page, request.maxPixelsPerImage());
+                rendered = renderPage(renderer, document.getPage(page - 1), page, request.maxPixelsPerImage(), smallMath);
             } catch (IOException | RuntimeException ex) {
                 missing.add("第 " + page + " 页渲染失败：" + PdfFiles.friendly(ex));
                 continue;
@@ -117,7 +121,7 @@ final class PdfVisualRenderer {
             }
             totalBytes += png.bytes().length;
             highestDpi = Math.max(highestDpi, (int) Math.round(rendered.scale() * 72f));
-            boolean hasText = PdfText.extract(document, page).hasText();
+            boolean hasText = evidence.hasText();
             if (!hasText) {
                 scannedPages.add(page);
             }
@@ -129,7 +133,7 @@ final class PdfVisualRenderer {
         return new RenderedPages(List.copyOf(images), List.copyOf(scannedPages), highestDpi);
     }
 
-    private static Rendered renderPage(PDFRenderer renderer, PDPage page, int pageNumber, int maxPixels)
+    private static Rendered renderPage(PDFRenderer renderer, PDPage page, int pageNumber, int maxPixels, boolean smallMath)
             throws IOException {
         PDRectangle cropBox = page.getCropBox();
         float widthPt = cropBox == null ? 0f : cropBox.getWidth();
@@ -138,7 +142,7 @@ final class PdfVisualRenderer {
             throw new SprigException("第 " + pageNumber + " 页尺寸无效，无法渲染");
         }
         double area = (double) widthPt * heightPt;
-        double scale = Math.min(MAX_SCALE, Math.sqrt(maxPixels / area));
+        double scale = Math.min(smallMath ? MATH_SCALE : MAX_SCALE, Math.sqrt(maxPixels / area));
         for (int attempt = 0; attempt < 16; attempt++) {
             long widthPx = Math.max(1L, (long) Math.floor(widthPt * scale));
             long heightPx = Math.max(1L, (long) Math.floor(heightPt * scale));
@@ -190,7 +194,7 @@ final class PdfVisualRenderer {
                 .append(pageCount).append(" 页；计划渲染 ").append(planned).append(" 张，实际返回 ").append(rendered)
                 .append(" 张 PNG");
         if (highestDpi > 0) {
-            builder.append("；最高约 ").append(highestDpi).append(" DPI（上限 ").append((int) MAX_DPI).append("）");
+            builder.append("；最高约 ").append(highestDpi).append(" DPI（上限 ").append(MATH_DPI).append("）");
         }
         return builder.toString();
     }
