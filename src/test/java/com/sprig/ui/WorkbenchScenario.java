@@ -4,6 +4,10 @@ import com.sprig.bootstrap.SprigContext;
 import com.sprig.domain.AppTheme;
 import com.sprig.domain.RequestStatus;
 import javafx.application.Platform;
+import javafx.collections.SetChangeListener;
+import javafx.css.PseudoClass;
+import javafx.geometry.Bounds;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
@@ -18,10 +22,13 @@ import javafx.scene.web.WebView;
 import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import java.awt.Robot;
+import java.awt.event.InputEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -525,44 +532,62 @@ public final class WorkbenchScenario {
 
     private static int chips() { return w.bench.current().view().lookupAll(".chip").size(); }
 
-    private static void drag(javafx.scene.Node from, javafx.scene.Node to) throws Exception {
-        var robot = fx(javafx.scene.robot.Robot::new);
+    private static void drag(Node from, Node to) throws Exception {
+        var pointer = fx(javafx.scene.robot.Robot::new);
         waitFor(() -> {
             if (!stage.isFocused() && !(from.getScene().getWindow() instanceof javafx.stage.Popup)) return false;
             var bounds = from.localToScreen(from.getBoundsInLocal());
             if (bounds == null || bounds.isEmpty()) return false;
-            if (from.isHover() && bounds.contains(robot.getMousePosition())) return true;
-            robot.mouseMove(bounds.getCenterX(), bounds.getCenterY());
+            if (from.isHover() && bounds.contains(pointer.getMousePosition())) return true;
+            pointer.mouseMove(bounds.getCenterX(), bounds.getCenterY());
             return false;
         });
         var start = fx(() -> from.localToScreen(from.getBoundsInLocal()));
         var end = fx(() -> to.localToScreen(to.getBoundsInLocal()));
-        fx(() -> {
+        var over = PseudoClass.getPseudoClass("file-over");
+        var accepted = new AtomicBoolean();
+        var targets = fx(() -> {
             assertTrue(from.isHover(), "拖放起点已离开测试控件");
-            robot.mousePress(javafx.scene.input.MouseButton.PRIMARY);
+            var nodes = new java.util.ArrayList<Node>();
+            for (var node = to; node != null; node = node.getParent()) nodes.add(node);
+            return nodes;
+        });
+        SetChangeListener<PseudoClass> listener = change ->
+                accepted.set(targets.stream().anyMatch(node -> node.getPseudoClassStates().contains(over)));
+        fx(() -> {
+            targets.forEach(node -> node.getPseudoClassStates().addListener(listener));
             return null;
         });
+        try {
+            dragPointer(start, end, accepted);
+        } finally {
+            fx(() -> {
+                targets.forEach(node -> node.getPseudoClassStates().removeListener(listener));
+                return null;
+            });
+        }
+        Thread.sleep(200);
+    }
+
+    private static void dragPointer(Bounds start, Bounds end, AtomicBoolean accepted) throws Exception {
+        // Windows 原生拖放可能阻塞 JavaFX 任务队列，按下后的移动和释放必须独立于该队列。
+        var robot = new Robot();
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
         try {
             for (int i = 1; i <= 16; i++) {
                 double ratio = i / 16.0;
                 Thread.sleep(35);
-                fx(() -> {
-                    robot.mouseMove(start.getCenterX() + (end.getCenterX() - start.getCenterX()) * ratio,
-                            start.getCenterY() + (end.getCenterY() - start.getCenterY()) * ratio);
-                    return null;
-                });
+                robot.mouseMove((int) Math.round(start.getCenterX() + (end.getCenterX() - start.getCenterX()) * ratio),
+                        (int) Math.round(start.getCenterY() + (end.getCenterY() - start.getCenterY()) * ratio));
             }
-            var over = javafx.css.PseudoClass.getPseudoClass("file-over");
-            waitFor(() -> {
-                for (var node = to; node != null; node = node.getParent()) {
-                    if (node.getPseudoClassStates().contains(over)) return true;
-                }
-                return false;
-            });
+            long deadline = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+            do {
+                Thread.sleep(35);
+            } while (!accepted.get() && System.nanoTime() < deadline);
+            assertTrue(accepted.get(), "拖放目标未接受文件");
         } finally {
-            fx(() -> { robot.mouseRelease(javafx.scene.input.MouseButton.PRIMARY); return null; });
+            robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
         }
-        Thread.sleep(200);
     }
 
     private static void checkFiles(String ws, String dir) throws Exception {

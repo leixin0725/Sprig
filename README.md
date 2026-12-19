@@ -156,7 +156,7 @@ Sprig/
   .\mvnw.cmd "-Dtest=ReadingScenario" test
   .\mvnw.cmd "-Dtest=WorkbenchScenario" test
   .\mvnw.cmd "-Dtest=CommonFilesScenario" test
-  # 以下场景会控制鼠标，运行期间请保持测试窗口位于前台。
+  # 以下场景会自动完成五次拖放。请保持测试窗口位于前台，期间不要手动操作鼠标。
   .\mvnw.cmd "-Dtest=WorkbenchScenario" "-Dsprig.test.drag=true" test
   ```
   三个场景各自调用 `Platform.exit`，须分条命令运行，不要合并在同一个 Surefire JVM 中。
