@@ -150,6 +150,7 @@ public final class LangChain4jModelClient implements ModelClient {
         List<ToolCallSummary> executedTools = new ArrayList<>();
         List<BranchSuggestion> branchSuggestions = new ArrayList<>();
         StringBuilder fullAnswer = new StringBuilder();
+        var visualContext = new VisualContext();
         int modelCalls = 0;
         int inputTokens = 0;
         int outputTokens = 0;
@@ -205,6 +206,10 @@ public final class LangChain4jModelClient implements ModelClient {
                 }
                 fullAnswer.append(outcome.text);
             }
+            if (VisualContext.REJECTED.equals(outcome.error) && outcome.text.isEmpty()
+                    && visualContext.dropRejectedImages(sdkMessages)) {
+                continue;
+            }
             if (outcome.error != null) {
                 onTerminal.accept(new ModelTerminal(
                         RequestStatus.FAILED,
@@ -241,6 +246,7 @@ public final class LangChain4jModelClient implements ModelClient {
                     int previousSuggestionCount = branchSuggestions.size();
                     VisualAccessBroker access = turnRequest.visualAccess() == null
                             ? VisualAccessBroker.DENY : turnRequest.visualAccess();
+                    if (visualContext.disabled()) access = ignored -> VisualAccessBroker.Outcome.UNSUPPORTED;
                     var toolResult = turnRequest.toolExecutor().execute(
                             turnRequest.workspaceId(),
                             turnRequest.nodeId(),
@@ -260,8 +266,8 @@ public final class LangChain4jModelClient implements ModelClient {
                     for (int i = previousSuggestionCount; i < branchSuggestions.size(); i++) {
                         onToolCall.suggested(branchSuggestions.get(i));
                     }
-                    batchImages.addAll(toolResult.visualPayloads());
-                    sdkMessages.add(ToolExecutionResultMessage.from(req, toolResult.resultText()));
+                    String result = visualContext.collect(toolResult.resultText(), toolResult.visualPayloads(), batchImages);
+                    sdkMessages.add(ToolExecutionResultMessage.from(req, result));
                 }
                 // 所有工具响应配对完成后，再追加带来源的图片，兼容要求严格消息顺序的端点。
                 appendVisualInputs(sdkMessages, batchImages);
@@ -368,7 +374,8 @@ public final class LangChain4jModelClient implements ModelClient {
                         roundBuffer.toString(),
                         null,
                         null,
-                        "模型流式调用失败，请检查网络、访问权限和模型配置"));
+                        VisualContext.imageRejected(error) ? VisualContext.REJECTED
+                                : "模型流式调用失败，请检查网络、访问权限和模型配置"));
             }
         });
 

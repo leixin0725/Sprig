@@ -9,6 +9,16 @@ import static org.junit.jupiter.api.Assertions.*;
 class VisualPermissionPromptTest {
 
     @Test
+    void versionedPdfPromptClearlyExplainsTheScopeBeforeSending() {
+        var request = new VisualAccessRequest("ws", "node", "req", "files/a.pdf", DocumentFormat.PDF,
+                "page:4", 4, "https://example.invalid", "model", "v1");
+        String content = VisualPermissionPrompt.content(request);
+        assertTrue(content.contains("本轮") && content.contains("全部页面"));
+        assertTrue(content.contains("当前文件版本") && content.contains("每批最多 4 张"));
+        assertFalse(content.contains("page:4"));
+    }
+
+    @Test
     void contentListsEndpointModelFileRangeAndDataBoundary() {
         var request = new VisualAccessRequest("ws", "node", "req", "files/实验.xlsx", DocumentFormat.XLSX,
                 "数据!A1:D11", 3, "https://api.example.com/v1", "qwen-vl-max");

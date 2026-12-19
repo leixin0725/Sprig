@@ -7,8 +7,13 @@ public record DocumentVisualPayload(
         byte[] data,
         int width,
         int height,
-        String note
+        String note,
+        String version
 ) {
+    public DocumentVisualPayload(String location, String mediaType, byte[] data, int width, int height, String note) {
+        this(location, mediaType, data, width, height, note, "");
+    }
+
     public DocumentVisualPayload {
         location = location == null ? "" : location;
         mediaType = mediaType == null || mediaType.isBlank() ? "image/png" : mediaType;

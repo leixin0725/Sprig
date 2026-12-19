@@ -21,7 +21,7 @@
 | 文件管理 | [WorkspaceFileService](../src/main/java/com/sprig/application/WorkspaceFileService.java)、[WorkspaceFileImporter](../src/main/java/com/sprig/application/WorkspaceFileImporter.java) | 区分文本/可管理文件/Agent 可操作文件；流式导入、同名编号、安全边界、移动与引用迁移。 |
 | 来源引用 | [ContextReference](../src/main/java/com/sprig/domain/ContextReference.java)、[SourceReferenceService](../src/main/java/com/sprig/application/SourceReferenceService.java)、[ExternalOpenService](../src/main/java/com/sprig/application/ExternalOpenService.java) | 保存定位、短摘录、版本快照；比较当前文件标出“版本已变化/不可用”；用户显式点击后用 `Desktop.open` 打开原件或所在目录。 |
 | 检索/上下文/工具 | [WorkspaceSearchService](../src/main/java/com/sprig/application/WorkspaceSearchService.java)、[ContextAssemblyService](../src/main/java/com/sprig/application/ContextAssemblyService.java)、[AgentToolRegistry](../src/main/java/com/sprig/tools/AgentToolRegistry.java) | 文本与缓存片段全覆盖检索、定向文档检索；二进制引用仅提供路径/类型/范围/动作；扩展读、搜与受限变更工具。 |
-| 视觉通道 | [VisualAccessBroker](../src/main/java/com/sprig/application/VisualAccessBroker.java)、[LangChain4jModelClient](../src/main/java/com/sprig/model/LangChain4jModelClient.java)、[ChatView](../src/main/java/com/sprig/ui/ChatView.java) | 用户逐次许可后，仅在模型消息中追加带来源的图片；图片不进入工具文本、日志、SQLite 或检索缓存。 |
+| 视觉通道 | [VisualAccessBroker](../src/main/java/com/sprig/application/VisualAccessBroker.java)、[LangChain4jModelClient](../src/main/java/com/sprig/model/LangChain4jModelClient.java)、[ChatView](../src/main/java/com/sprig/ui/ChatView.java) | 取得有效许可后，仅在模型消息中追加带来源的图片；图片不进入工具文本、日志、SQLite 或检索缓存。 |
 | 装配 | [SprigContext](../src/main/java/com/sprig/bootstrap/SprigContext.java) | 正式与离线预览入口共用同一文档服务；预览仍使用临时目录与假模型。 |
 
 依赖方向：`document` → `application`（`DocumentAdapter` 契约与 `SprigException`）、`domain`；`ui` → `application`；`tools` → `application`；`bootstrap` → 全部。`application` 不依赖 `document`、`ui`、`model` 或持久化实现。
@@ -124,10 +124,12 @@
 ## 视觉识别
 
 - 仅使用本轮已配置模型；不捆绑 OCR/权重/推理服务，不自动切换提供商。`AppSettings.supportsVision()` 对常见模型名自动判断（DeepSeek 文本模型默认不支持、OpenAI `gpt-4o/4.1/5` 系列、Qwen VL/Omni、自定义端点中的 vision/vl/omni/gemini/claude 等），也可在模型设置中显式设为“支持图片输入/不支持图片输入”（`Boolean visionCapable`，NULL 为自动）。
-- 模型只能通过 `read_workspace_file(mode="visual", location=...)` 请求；工具先检查格式视觉能力与范围，再通过 `VisualAccessBroker` 向用户弹出许可：显示端点、模型、文件、范围与最多图片数，按钮“允许发送/不发送”，默认拒绝；关闭、超时、取消、已释放视图均按拒绝处理。
-- 只有明确许可后才栅格化并提交必要页/图片（PDF/PPTX/PPT 整页、图片/嵌图），单次最多 4 张（上限 6），每图 ≤4,000,000 像素（上限 12,000,000）、总字节 ≤12 MiB（上限 24 MiB）；转换 PNG。Word/ODP 无可靠整页排版引擎时明确报告无法整页渲染，只支持嵌图或文字证据。
+- Agent 先利用文字与检索，再根据任务主动调用 `read_workspace_file(mode="visual", location=...)` 核对必要内容。页码、批次与续读由 Agent 决定。对全文任务，文字范围读完仍需检查影响答案的缺失项。
+- 首次申请发送 PDF 页面时，弹窗显示模型、端点、文件、每批上限及可能涉及全篇的范围。用户允许或拒绝后，同一请求内相同工作区、节点、路径与版本复用该决定。主动附件也需明确许可。不同轮次、文件版本和其他格式仍须单独确认。关闭、超时或视图释放不发送图片。
+- 工具取得许可后渲染，核对 PDF 内容版本，版本变化则不提交图片。单次默认最多 4 张（上限 6），每图 ≤4,000,000 像素（上限 12,000,000），总字节 ≤12 MiB（上限 24 MiB），转换为 PNG。
+- [VisualContext](../src/main/java/com/sprig/model/VisualContext.java) 按来源位置、版本与尺寸在同一轮消息内复用 PDF 页面，避免重复附图。已有图片可能随历史消息重新计费。重复工具请求仍可能触发本地渲染。
 - 工具结果只含短文本；模型循环在**所有工具响应按 ID 配对之后**追加一条带来源的 `UserMessage`（说明不可信文档数据、位置、像素尺寸、提示不确定字符）。不把图片字节写入工具结果、日志、SQLite、检索缓存或长期文件。
-- 默认不发送图片；用户拒绝/模型不支持时模块返回已掌握文字证据并列出需视觉确认的图片/扫描页；数字、正负号、上下标与图形趋势不能凭不可靠识别直接改表或重建原始数据。
+- 默认不发送图片；用户拒绝/模型不支持时模块返回已掌握文字证据并仅说明影响结论的缺失；数字、正负号、上下标与图形趋势不能凭不可靠识别直接改表或重建原始数据。
 
 ## 界面与来源
 
@@ -150,6 +152,8 @@ PowerPoint 导出的《第6-3讲 抽样分布》包含 SymbolMT 私用区编码�
 - 第 4 页核心表达式经去空白比对为 `χ^2=X_1^2+X_2^2+⋯+X_n^2`。搜索 χ、μ、σ 分别首次命中第 4、10、10 页。
 - 第 11 页的标准化表达式有结构提示。第 31、33 页有图形提示。第 7、8、9、16、22 页无正文。
 - 本地按每批 4 页渲染全部 44 页，共 96,422,400 像素、8,373,096 字节 PNG。PDFBox 对 Calibri 的三处缺失字形发出警告。未向模型发送课件，未测端到端公式正确率或供应商计费 Token。
+
+本轮 `./mvnw.cmd test` 共 387 项，385 项通过，2 项真实端点探针跳过。另行运行 `CommonFilesScenario`、`PdfAdaptiveReadingTest` 与 `VisualPermissionPromptTest`，8 项通过。应用镜像从临时工作目录执行 `--smoke-exit` 返回 0。
 
 ### 既有验证记录
 
@@ -205,4 +209,4 @@ PowerPoint 导出的《第6-3讲 抽样分布》包含 SymbolMT 私用区编码�
 - **保真边界**：PDF `extract_pages`/`merge_pages`/`reorder_pages` 仅复制页面对象，丢弃书签/标签/AcroForm 等文档级结构（warnings 说明）；`fill_form` 为中文新值注入完整 `SprigSC400` 字体会增大文件；POI/ODFDOM 重开核对不证明默认 Office/LibreOffice 的排版逐像素一致，复杂样本仍需用真实默认应用人工复核。
 - **资源验收未完成项**：干净 Windows 虚拟机离线安装/卸载、清理程序管理数据、真实默认关联与定位跳转、真实模型端点小样和视觉识别准确率、完整三次资源统计、20 次长稳、每次取消中途中断适配器的细粒度响应（当前取消/超时会在线程边界与临时文件清理处收敛，工具调用不保证在库内部即时中断）。
 - **已知兼容风险**：XLSX 规模判定优先信任工作表 dimension（极端偏小的伪造维度可能放行超预算表）；XLSX 搜索全表约 1.5 s/10 万行，更大表受 6000 字符预算与续读控制但首次结果耗时线性增长；ODF 依赖栈使发行包超过 40 MiB 建议线 4.70 MiB；PPTX/ODP 图表仅能读缓存/引用数据，PPTX 视觉不绘制图表；XML 外部实体扫描为 ZIP 条目全量扫描但 PDF 内部嵌入文件不做递归内容检查；旧版 DOC/XLS/PPT 含宏允许只读导入，用户显式用默认应用打开时仍依赖本机 Office 宏安全设置（Sprig 自身不执行宏、不自动打开）。
-- **并发与视觉兼容边界**：UI 文件任务由单线程 `UiTasks` 串行执行，单次模型工具循环内工具调用串行；不同话题的模型请求仍可并行，文档安全依赖文件级写锁、读取版本复核与原子替换，而不是全局解析队列。视觉能力按本轮模型设置（自动判断或显式开关）校验，未主动探测端点是否同时兼容“图片 + tools”组合；不兼容端点会由模型调用错误返回，不会自动切换模型或降级发送。
+- **并发与视觉兼容边界**：UI 文件任务由单线程 `UiTasks` 串行执行，单次模型工具循环内工具调用串行；不同话题的模型请求仍可并行，文档安全依赖文件级写锁、读取版本复核与原子替换，而不是全局解析队列。视觉能力按本轮模型设置（自动判断或显式开关）校验，未主动探测端点是否同时兼容“图片 + tools”组合；流式端点明确拒绝图片且尚无本次调用输出时，移除图片并在剩余轮次内尝试一次文字降级，禁用本轮后续视觉请求。其他错误按现有失败流程返回。

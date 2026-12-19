@@ -62,6 +62,10 @@ public final class DocumentService {
                 .orElseThrow(() -> new SprigException("不是受支持的常用文件格式: " + path));
     }
 
+    public String contentVersion(String workspaceId, String relativePath) {
+        return FileVersions.snapshot(files.resolveDocumentPath(workspaceId, normalizeRelative(relativePath))).sha256();
+    }
+
     public DocumentInfo inspect(String workspaceId, String relativePath) {
         Path file = files.resolveDocumentPath(workspaceId, relativePath);
         return inspectResolved(file, formatOf(relativePath));
@@ -126,6 +130,9 @@ public final class DocumentService {
         DocumentVersion before = FileVersions.snapshot(file);
         DocumentVisualResult raw = guardParse("渲染", relativePath, () -> engine.renderVisual(file, format, request));
         ensureUnchangedDuringRead(file, before, relativePath);
+        if (format == DocumentFormat.PDF && !before.sha256().equals(FileVersions.snapshot(file).sha256())) {
+            throw new SprigException("PDF 渲染期间内容已变化，未发送图片");
+        }
         return new DocumentVisualResult(format, before.sha256(), raw.images(), raw.missing(), raw.coverage(), raw.note());
     }
 

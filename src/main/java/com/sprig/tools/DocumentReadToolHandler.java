@@ -265,6 +265,9 @@ final class DocumentReadToolHandler {
             sb.append("完整性: 不完整 — 仍有未覆盖或缺失内容，且无 continuation 可续读；请缩小 location 后重试\n");
             sb.append("续读: 无（本范围不完整，不能视为已读完）\n");
         }
+        if (result.format() == DocumentFormat.PDF && !result.missing().isEmpty()) {
+            sb.append("文字范围与图文完整性分开判断，影响答案时主动用 mode=visual 核对。\n");
+        }
         sb.append("缺失项: ").append(renderItems(result.missing(),
                 compact ? 4 : MAX_MISSING_ITEMS, compact ? 60 : MAX_MISSING_ITEM_CHARS)).append('\n');
         if (!compact) {
@@ -314,10 +317,11 @@ final class DocumentReadToolHandler {
             }
         }
         VisualAccessBroker access = broker == null ? VisualAccessBroker.DENY : broker;
+        String version = format == DocumentFormat.PDF ? documents.contentVersion(workspaceId, path) : "";
         VisualAccessBroker.Outcome decision;
         try {
             decision = access.requestAccess(new VisualAccessRequest(workspaceId, nodeId, "", path, format,
-                    targetLocation, DocumentVisualRequest.DEFAULT_MAX_IMAGES, "", ""));
+                    targetLocation, DocumentVisualRequest.DEFAULT_MAX_IMAGES, "", "", version));
         } catch (RuntimeException ex) {
             throw new IllegalArgumentException("视觉访问许可请求失败，未发送任何图片: " + ex.getMessage());
         }
@@ -337,10 +341,13 @@ final class DocumentReadToolHandler {
         DocumentVisualResult result = documents.renderVisual(workspaceId, path,
                 new DocumentVisualRequest(targetLocation, DocumentVisualRequest.DEFAULT_MAX_IMAGES,
                         DocumentVisualRequest.DEFAULT_MAX_PIXELS, DocumentVisualRequest.DEFAULT_MAX_TOTAL_BYTES));
+        if (!version.isEmpty() && !version.equals(result.version())) {
+            return new ToolExecutionOutcome(false, "文件版本已变化，未发送图片。请重新读取文件。");
+        }
         List<DocumentVisualPayload> payloads = new ArrayList<>();
         for (DocumentVisualPayload image : result.images()) {
             payloads.add(new DocumentVisualPayload(path + " · " + image.location(), image.mediaType(),
-                    image.data(), image.width(), image.height(), image.note()));
+                    image.data(), image.width(), image.height(), image.note(), version));
         }
         String text = renderVisualSummary(path, result, targetLocation, payloads);
         if (payloads.isEmpty()) {

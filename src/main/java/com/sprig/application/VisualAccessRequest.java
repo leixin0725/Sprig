@@ -14,13 +14,19 @@ public record VisualAccessRequest(
         String location,
         int maxImages,
         String endpoint,
-        String model
+        String model,
+        String version
 ) {
+    public VisualAccessRequest(String workspaceId, String nodeId, String requestId, String path,
+                               DocumentFormat format, String location, int maxImages, String endpoint, String model) {
+        this(workspaceId, nodeId, requestId, path, format, location, maxImages, endpoint, model, "");
+    }
+
     public VisualAccessRequest withRequestId(String id) {
-        return new VisualAccessRequest(workspaceId, nodeId, id, path, format, location, maxImages, endpoint, model);
+        return new VisualAccessRequest(workspaceId, nodeId, id, path, format, location, maxImages, endpoint, model, version);
     }
 
     public VisualAccessRequest withEndpoint(String baseUrl, String modelId) {
-        return new VisualAccessRequest(workspaceId, nodeId, requestId, path, format, location, maxImages, baseUrl, modelId);
+        return new VisualAccessRequest(workspaceId, nodeId, requestId, path, format, location, maxImages, baseUrl, modelId, version);
     }
 }

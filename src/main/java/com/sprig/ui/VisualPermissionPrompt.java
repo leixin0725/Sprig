@@ -1,6 +1,7 @@
 package com.sprig.ui;
 
 import com.sprig.application.VisualAccessRequest;
+import com.sprig.domain.document.DocumentFormat;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
@@ -22,6 +23,12 @@ final class VisualPermissionPrompt {
         String location = blank(request.location()) ? "仅本次所需范围" : request.location();
         String endpoint = blank(request.endpoint()) ? "（未配置）" : request.endpoint();
         String model = blank(request.model()) ? "（未配置）" : request.model();
+        if (request.format() == DocumentFormat.PDF && !request.version().isBlank()) {
+            return "文件：" + request.path() + "\n模型：" + model + "\n端点：" + endpoint
+                    + "\n允许本轮按需分批发送这份 PDF 的页面图片吗？完整阅读可能涉及全部页面。"
+                    + "\n仅限当前文件版本，每批最多 " + request.maxImages() + " 张，可能增加模型用量。"
+                    + "\n不发送时仍可使用文字。图片不写入日志、SQLite 或检索库。";
+        }
         return "端点：" + endpoint
                 + "\n模型：" + model
                 + "\n文件：" + request.path() + "（" + format + "）"
