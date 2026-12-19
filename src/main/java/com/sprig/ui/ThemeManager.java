@@ -67,6 +67,7 @@ public final class ThemeManager {
     public void attachScene(Scene scene) {
         if (scene == null) return;
         scenes.add(scene);
+        FocusVisible.install(scene);
         applyStylesheet(scene.getStylesheets(), appearance.theme());
         applyNodeStyle(scene.getRoot());
         observeSceneWindow(scene);
@@ -116,10 +117,12 @@ public final class ThemeManager {
         applyNodeStyle(pane, current);
         Scene scene = pane.getScene();
         if (scene != null) {
+            FocusVisible.install(scene);
             observeSceneWindow(scene);
         } else {
             pane.sceneProperty().addListener((obs, old, attached) -> {
                 if (attached != null) {
+                    FocusVisible.install(attached);
                     applyNodeStyle(pane, current);
                     observeSceneWindow(attached);
                 }

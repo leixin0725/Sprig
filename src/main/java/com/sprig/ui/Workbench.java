@@ -3,6 +3,7 @@ package com.sprig.ui;
 import javafx.application.Platform;
 import javafx.css.PseudoClass;
 import javafx.geometry.Orientation;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.*;
@@ -267,8 +268,9 @@ final class Workbench extends BorderPane {
         StackPane.setAlignment(divider, Pos.CENTER_LEFT);
         StackPane shell = new StackPane(activeBg, hoverBg, divider, header);
         shell.getStyleClass().add("chrome-tab-shell");
+        applyTabChromeMetrics(activeBg, hoverBg, label.getFont() == null ? 0 : label.getFont().getSize());
         label.fontProperty().addListener((o, old, font) -> {
-            if (font != null) activeBg.updateMetrics(font.getSize());
+            if (font != null) applyTabChromeMetrics(activeBg, hoverBg, font.getSize());
         });
         shell.hoverProperty().addListener((o, old, hovered) -> {
             if (tab.getTabPane() != null) updateTabChrome(tab.getTabPane());
@@ -278,6 +280,13 @@ final class Workbench extends BorderPane {
         tab.getProperties().put("chrome.divider", divider);
         tab.getProperties().put("chrome.shell", shell);
         return shell;
+    }
+
+    private static void applyTabChromeMetrics(ChromeTabShape activeBg, Region hoverBg, double fontSize) {
+        activeBg.updateMetrics(fontSize);
+        double top = activeBg.topInset();
+        double side = activeBg.sideInset();
+        StackPane.setMargin(hoverBg, new Insets(top, side, top, side));
     }
 
     private void updateTabChrome(TabPane pane) {

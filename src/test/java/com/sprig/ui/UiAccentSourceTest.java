@@ -38,6 +38,10 @@ class UiAccentSourceTest {
         assertTrue(workbench.contains("-fx-text-fill: -sprig-on-accent-surface;"));
         assertTrue(workbench.contains(".chrome-tab-bg { -fx-fill: -fx-background;"));
         assertTrue(workbench.contains(".chrome-tab-hover {"));
+        assertTrue(workbench.contains(".root:keyboard-focus .workbench-tabs:focused"));
+        assertFalse(workbench.contains("\n.button.icon:focused"));
+        assertFalse(workbench.contains("\n.home-row:focused"));
+        assertFalse(workbench.contains("\n.composer .menu-button:focused"));
     }
 
     private static java.util.List<Path> authored(java.util.function.Predicate<Path> filter) throws IOException {

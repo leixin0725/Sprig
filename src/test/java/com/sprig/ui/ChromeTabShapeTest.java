@@ -54,7 +54,9 @@ class ChromeTabShapeTest {
         assertTrue(ChromeTabShape.buildFillPath(120, 0, 4, 8).isEmpty());
         assertEquals(5, ChromeTabShape.effectiveRadius(20, 40, 4, 12), 0.001);
         assertEquals(4, ChromeTabShape.effectiveRadius(120, 12, 4, 12), 0.001);
-        assertFalse(ChromeTabShape.buildFocusPath(120, 38, 4, 8).isEmpty());
+        List<PathElement> focus = ChromeTabShape.buildFocusPath(120, 38, 4, 8);
+        assertEquals(9, focus.size());
+        assertEquals(4, focus.stream().filter(ArcTo.class::isInstance).count());
         assertTrue(ChromeTabShape.buildFocusPath(1, 38, 4, 8).isEmpty());
     }
 }

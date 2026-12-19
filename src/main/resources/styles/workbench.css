@@ -18,10 +18,37 @@
     -fx-padding: 0.28em; -fx-background-color: transparent; -fx-background-radius: 6;
     -fx-border-color: transparent; -fx-border-width: 1; -fx-border-radius: 6; -fx-cursor: hand;
 }
+/* 默认屏蔽 JavaFX modena.css 在鼠标点击时绘制的强调色外框/外发光，仅在键盘导航态恢复。 */
+.button, .toggle-button, .menu-button, .choice-box, .combo-box-base, .color-picker, .spinner,
+.scroll-pane, .split-pane, .list-view, .tree-view, .table-view, .tree-table-view,
+.hyperlink, .check-box, .radio-button, .titled-pane, .tab-pane,
+.text-field, .password-field, .text-area {
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+}
+.scroll-pane:focused, .split-pane:focused, .list-view:focused, .tree-view:focused,
+.table-view:focused, .tree-table-view:focused {
+    -fx-background-insets: 0;
+}
+.root:keyboard-focus .button:focused,
+.root:keyboard-focus .toggle-button:focused,
+.root:keyboard-focus .menu-button:focused,
+.root:keyboard-focus .choice-box:focused,
+.root:keyboard-focus .combo-box-base:focused,
+.root:keyboard-focus .color-picker:focused,
+.root:keyboard-focus .check-box:focused > .box,
+.root:keyboard-focus .radio-button:focused > .radio,
+.root:keyboard-focus .list-view:focused,
+.root:keyboard-focus .tree-view:focused,
+.root:keyboard-focus .table-view:focused,
+.root:keyboard-focus .tree-table-view:focused {
+    -fx-focus-color: -sprig-accent;
+}
+.text-field:focused, .password-field:focused, .text-area:focused { -fx-border-color: -sprig-accent; }
 .button.icon:hover, .hyperlink:hover, .menu-item:focused { -fx-background-color: -sprig-hover; }
 .menu-item:focused .label { -fx-text-fill: -fx-text-background-color; }
 .button.icon:pressed { -fx-background-color: -sprig-control-pressed; }
-.button.icon:focused, .hyperlink:focused { -fx-border-color: -sprig-accent; }
+.root:keyboard-focus .button.icon:focused, .root:keyboard-focus .hyperlink:focused { -fx-border-color: -sprig-accent; }
 .button.icon:disabled { -fx-opacity: .43; }
 .danger .glyph, .danger .label { -fx-text-fill: -sprig-danger; }
 .button.primary-button.icon { -fx-background-color: -sprig-accent; -fx-padding: 0.35em 0.56em; }
@@ -62,19 +89,17 @@
 .workbench-tabs .chrome-tab-shell { -fx-pref-height: 2.66em; -fx-min-height: 2.66em; }
 .workbench-tabs .chrome-tab-bg { -fx-fill: -fx-background; -fx-stroke-width: 0; }
 .workbench-tabs .chrome-tab-focus { -fx-fill: transparent; -fx-stroke: transparent; -fx-stroke-width: 1.25; }
-.workbench-tabs:focused > .tab-header-area .tab:selected .chrome-tab-focus { -fx-stroke: -sprig-accent; }
+.root:keyboard-focus .workbench-tabs:focused > .tab-header-area .tab:selected .chrome-tab-focus { -fx-stroke: -sprig-accent; }
 .workbench-tabs .chrome-tab-hover {
     -fx-background-color: -sprig-hover;
-    -fx-background-radius: 8;
-    -fx-background-insets: 4 3 4 3;
+    -fx-background-radius: 0.56em;
 }
 .workbench-tabs .chrome-tab-divider {
     -fx-min-width: 1; -fx-pref-width: 1; -fx-max-width: 1;
     -fx-min-height: 1.12em; -fx-pref-height: 1.12em; -fx-max-height: 1.12em;
     -fx-background-color: -sprig-line;
-    -fx-translate-y: 0.14em;
 }
-.workbench-tabs .tab-caption { -fx-pref-width: 13.2em; -fx-padding: 0.28em 0.98em 0 1.05em; }
+.workbench-tabs .tab-caption { -fx-pref-width: 13.2em; -fx-padding: 0 0.70em 0 0.98em; }
 .workbench-tabs .tab-title { -fx-graphic-text-gap: 0.56em; -fx-text-fill: -fx-text-background-color; }
 .workbench-tabs .tab-title .glyph { -fx-font-size: 1.12em; }
 .workbench-tabs .tab:selected .tab-title { -fx-font-family: "SprigSC600"; -fx-text-fill: -sprig-tab-title; }
@@ -98,7 +123,7 @@
     -fx-background-radius: 8; -fx-border-radius: 8; -fx-background-color: -fx-control-inner-background;
     -fx-border-color: -sprig-line;
 }
-.composer .text-area, .composer .text-area .content, .composer .text-area .viewport {
+.composer .text-area, .composer .text-area:focused, .composer .text-area .content, .composer .text-area .viewport {
     -fx-background-color: transparent; -fx-border-width: 0; -fx-padding: 0;
 }
 .composer .text-area { -fx-font-size: 1.077em; }
@@ -239,7 +264,7 @@
     -fx-border-width: 1; -fx-border-color: transparent; -fx-cursor: hand;
 }
 .home-row:hover { -fx-background-color: -sprig-hover; }
-.home-row:focused { -fx-border-color: -sprig-accent; }
+.root:keyboard-focus .home-row:focused { -fx-border-color: -sprig-accent; }
 .home-summary { -fx-opacity: .75; -fx-max-height: 2.65em; }
 
 .composer .menu-button {
@@ -247,5 +272,5 @@
     -fx-border-color: transparent; -fx-border-radius: 6; -fx-cursor: hand;
 }
 .composer .menu-button:hover, .composer .menu-button:showing { -fx-background-color: -sprig-hover; }
-.composer .menu-button:focused { -fx-border-color: -sprig-accent; }
+.root:keyboard-focus .composer .menu-button:focused { -fx-border-color: -sprig-accent; }
 .composer .menu-button > .label { -fx-text-fill: -fx-text-background-color; }
