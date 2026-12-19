@@ -1,20 +1,24 @@
-/* 浅色全窗口主题 */
+/* 浅色全窗口主题（4 阶暖灰阶：G0 #CFC9BF / G1 #DCD7CE / G2 #E5E2DA / G3 #EFECE6 + 线条 #BDB6AB） */
 .root {
     -fx-base: #DCD7CE;
     -fx-background: #E5E2DA;
     -fx-control-inner-background: #EFECE6;
-    -fx-control-inner-background-alt: #E7E3DB;
+    -fx-control-inner-background-alt: #E5E2DA;
     -fx-text-background-color: #262626;
     -fx-text-base-color: #262626;
     -fx-text-inner-color: #262626;
-    -fx-selection-bar-non-focused: #C9C3B8;
+    -fx-selection-bar-non-focused: #CFC9BF;
     -fx-font-family: "SprigSC400";
-    -sprig-tab-strip: #C5BFB4;
+    -sprig-tab-strip: #CFC9BF;
     -sprig-tab-title: #211F1B;
     -sprig-surface: #DCD7CE;
-    -sprig-line: #C7C1B6;
-    -sprig-hover: #DDD7CD;
-    -sprig-selected: #D8D2C8;
+    -sprig-line: #BDB6AB;
+    -sprig-hover: #D7D1C7;
+    -sprig-selected: #D7D1C7;
+    -sprig-control-hover: rgba(0, 0, 0, 0.06);
+    -sprig-control-pressed: rgba(0, 0, 0, 0.11);
+    -sprig-tooltip-bg: #211F1B;
+    -sprig-tooltip-text: #F2F0EA;
     -sprig-danger: #9B4050;
     -sprig-scroll-thumb: rgba(93, 90, 84, 0.30);
     -sprig-scroll-thumb-hover: rgba(93, 90, 84, 0.50);
@@ -23,13 +27,13 @@
 
 .top-bar {
     -fx-background-color: #DCD7CE;
-    -fx-border-color: #B8B2A8;
+    -fx-border-color: #BDB6AB;
     -fx-border-width: 0 0 1 0;
 }
 
 .chat-input-bar {
-    -fx-background-color: #E0DCD3;
-    -fx-border-color: #C7C1B6;
+    -fx-background-color: #DCD7CE;
+    -fx-border-color: #BDB6AB;
     -fx-border-width: 1 0 0 0;
 }
 
@@ -43,14 +47,14 @@
 }
 
 .mode-badge {
-    -fx-background-color: #D2CCC1;
+    -fx-background-color: #DCD7CE;
     -fx-text-fill: #3A3732;
     -fx-padding: 3 8 3 8;
 }
 
 .suggestion-card {
-    -fx-background-color: #D6D1C7;
-    -fx-border-color: #A8A299;
+    -fx-background-color: #DCD7CE;
+    -fx-border-color: #BDB6AB;
 }
 
 .split-pane {
@@ -59,7 +63,7 @@
 }
 
 .split-pane > .split-pane-divider {
-    -fx-background-color: #C7C1B6;
+    -fx-background-color: #BDB6AB;
     -fx-padding: 0 1 0 1;
 }
 
@@ -77,7 +81,7 @@
 
 .tree-cell:filled:hover,
 .list-cell:filled:hover {
-    -fx-background-color: #DFD9CE;
+    -fx-background-color: #D7D1C7;
 }
 
 .tree-cell:filled:selected:hover,
@@ -88,19 +92,19 @@
 
 .button,
 .combo-box-base {
-    -fx-background-color: #E9E5DD;
-    -fx-border-color: #B2ABA0;
+    -fx-background-color: #EFECE6;
+    -fx-border-color: #BDB6AB;
     -fx-text-fill: #262626;
 }
 
 .button:hover,
 .combo-box-base:hover {
-    -fx-background-color: #DDD7CD;
+    -fx-background-color: #D7D1C7;
 }
 
 .combo-box-popup .list-view {
     -fx-background-color: #EFECE6;
-    -fx-border-color: #B2ABA0;
+    -fx-border-color: #BDB6AB;
 }
 
 .primary-button {
@@ -117,7 +121,7 @@
 .password-field,
 .text-area,
 .text-area .content {
-    -fx-background-color: #F4F1EC;
+    -fx-background-color: #EFECE6;
     -fx-text-fill: #262626;
     -fx-prompt-text-fill: #7B766E;
 }
@@ -125,7 +129,7 @@
 .text-field,
 .password-field,
 .text-area {
-    -fx-border-color: #B2ABA0;
+    -fx-border-color: #BDB6AB;
 }
 
 .dialog-pane {

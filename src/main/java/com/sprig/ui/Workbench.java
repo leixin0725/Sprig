@@ -3,11 +3,14 @@ package com.sprig.ui;
 import javafx.application.Platform;
 import javafx.css.PseudoClass;
 import javafx.geometry.Orientation;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.input.*;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import com.sprig.ui.WorkbenchLayout.Edge;
 import com.sprig.ui.WorkbenchLayout.Pane;
 
@@ -198,11 +201,13 @@ final class Workbench extends BorderPane {
         pane.getSelectionModel().select(tabs.get(group.selected));
         showPage(group.selected);
         pane.getSelectionModel().selectedItemProperty().addListener((o, old, tab) -> {
+            updateTabChrome(pane);
             if (rebuilding || tab == null) return;
             ContentKey key = (ContentKey) tab.getProperties().get("content");
             showPage(key);
             activate(key);
         });
+        updateTabChrome(pane);
         pane.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> activate(group.selected));
         installDrop(pane, group);
         return pane;
@@ -226,11 +231,12 @@ final class Workbench extends BorderPane {
         tab.setUserData(label);
         HBox header = new HBox(4, label, Icons.button("x", "关闭", () -> close(key)));
         header.getStyleClass().add("tab-caption");
-        header.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        tab.setGraphic(header);
+        header.setAlignment(Pos.CENTER_LEFT);
+        StackPane shell = buildTabShell(tab, label, header);
+        tab.setGraphic(shell);
         tab.setTooltip(new Tooltip(key.file() ? key.id() : title.apply(key)));
         if (key.equals(group.preview)) tab.getStyleClass().add("preview");
-        header.setOnMouseClicked(e -> {
+        shell.setOnMouseClicked(e -> {
             if (e.getButton() == MouseButton.MIDDLE) close(key);
             else if (e.getClickCount() == 2) pin(key);
         });
@@ -239,15 +245,59 @@ final class Workbench extends BorderPane {
                 item("转为正式标签", () -> pin(key)), new SeparatorMenuItem(),
                 item("关闭", () -> close(key)), item("关闭其他", () -> closeWhere(k -> !k.equals(key))),
                 item("关闭全部", () -> closeWhere(k -> true))));
-        header.setOnDragDetected(e -> {
+        shell.setOnDragDetected(e -> {
             dragging = key;
             ClipboardContent payload = new ClipboardContent();
             payload.putString("sprig-tab");
-            header.startDragAndDrop(TransferMode.MOVE).setContent(payload);
+            shell.startDragAndDrop(TransferMode.MOVE).setContent(payload);
             e.consume();
         });
-        header.setOnDragDone(e -> dragging = null);
+        shell.setOnDragDone(e -> dragging = null);
         return tab;
+    }
+
+    private StackPane buildTabShell(Tab tab, Label label, HBox header) {
+        ChromeTabShape activeBg = new ChromeTabShape();
+        Region hoverBg = new Region();
+        hoverBg.getStyleClass().add("chrome-tab-hover");
+        hoverBg.setMouseTransparent(true);
+        Region divider = new Region();
+        divider.getStyleClass().add("chrome-tab-divider");
+        divider.setMouseTransparent(true);
+        StackPane.setAlignment(divider, Pos.CENTER_LEFT);
+        StackPane shell = new StackPane(activeBg, hoverBg, divider, header);
+        shell.getStyleClass().add("chrome-tab-shell");
+        label.fontProperty().addListener((o, old, font) -> {
+            if (font != null) activeBg.updateMetrics(font.getSize());
+        });
+        shell.hoverProperty().addListener((o, old, hovered) -> {
+            if (tab.getTabPane() != null) updateTabChrome(tab.getTabPane());
+        });
+        tab.getProperties().put("chrome.active", activeBg);
+        tab.getProperties().put("chrome.hover", hoverBg);
+        tab.getProperties().put("chrome.divider", divider);
+        tab.getProperties().put("chrome.shell", shell);
+        return shell;
+    }
+
+    private void updateTabChrome(TabPane pane) {
+        var list = pane.getTabs();
+        boolean prevSuppressed = false;
+        for (int i = 0; i < list.size(); i++) {
+            Tab tab = list.get(i);
+            boolean selected = tab.isSelected();
+            StackPane shell = (StackPane) tab.getProperties().get("chrome.shell");
+            boolean hovered = shell != null && shell.isHover();
+            boolean suppressed = selected || hovered;
+            Node activeBg = (Node) tab.getProperties().get("chrome.active");
+            Node hoverBg = (Node) tab.getProperties().get("chrome.hover");
+            Node divider = (Node) tab.getProperties().get("chrome.divider");
+            if (activeBg != null) activeBg.setVisible(selected);
+            if (hoverBg != null) hoverBg.setVisible(!selected && hovered);
+            // 仅在相邻两侧标签均未选中且未悬停时显示细分隔线。
+            if (divider != null) divider.setVisible(i > 0 && !suppressed && !prevSuppressed);
+            prevSuppressed = suppressed;
+        }
     }
 
     static MenuItem item(String name, Runnable action) {
@@ -286,10 +336,12 @@ final class Workbench extends BorderPane {
 
     private Edge edge(TabPane pane, DragEvent e) {
         var p = pane.sceneToLocal(e.getSceneX(), e.getSceneY());
-        if (p.getY() < 34) return null;
+        Node headerArea = pane.lookup(".tab-header-area");
+        double headerH = headerArea != null ? headerArea.getLayoutBounds().getHeight() : 38;
+        if (p.getY() < headerH) return null;
         if (p.getX() < pane.getWidth() * .18) return Edge.LEFT;
         if (p.getX() > pane.getWidth() * .82) return Edge.RIGHT;
-        if (p.getY() < 34 + (pane.getHeight() - 34) * .18) return Edge.TOP;
+        if (p.getY() < headerH + (pane.getHeight() - headerH) * .18) return Edge.TOP;
         if (p.getY() > pane.getHeight() * .82) return Edge.BOTTOM;
         return null;
     }

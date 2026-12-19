@@ -69,7 +69,7 @@ final class Composer extends MessageInput {
         String title = busy ? "停止" : "发送 (Ctrl+Enter)";
         if (!title.equals(submit.getAccessibleText())) {
             submit.setAccessibleText(title);
-            submit.getTooltip().setText(title);
+            Icons.setTooltip(submit, title);
             submit.setGraphic(Icons.glyph(busy ? "square" : "arrow-up"));
         }
     }

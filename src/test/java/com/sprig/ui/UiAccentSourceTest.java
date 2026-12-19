@@ -36,8 +36,8 @@ class UiAccentSourceTest {
         String workbench = Files.readString(Path.of("src/main/resources/styles/workbench.css"));
         assertTrue(workbench.contains("-fx-text-fill: -sprig-on-accent;"));
         assertTrue(workbench.contains("-fx-text-fill: -sprig-on-accent-surface;"));
-        assertTrue(workbench.contains("-fx-background-radius: 8;"));
-        assertTrue(workbench.contains("-fx-background-insets: 0 2 2 2;"));
+        assertTrue(workbench.contains(".chrome-tab-bg { -fx-fill: -fx-background;"));
+        assertTrue(workbench.contains(".chrome-tab-hover {"));
     }
 
     private static java.util.List<Path> authored(java.util.function.Predicate<Path> filter) throws IOException {

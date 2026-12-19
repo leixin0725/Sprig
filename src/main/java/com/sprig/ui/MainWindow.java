@@ -34,6 +34,7 @@ public final class MainWindow extends BorderPane {
     private final WorkbenchState state;
     final WindowSettings settings;
     private final Region titleDragArea = new Region();
+    private Button settingsButton;
     private final TopicTreePanel tree = new TopicTreePanel(this::navigate);
     private final ComboBox<Workspace> selector = new ComboBox<>();
     private final PauseTransition autosave = new PauseTransition(Duration.millis(450));
@@ -79,13 +80,17 @@ public final class MainWindow extends BorderPane {
         selector.getStyleClass().add("workspace-selector");
         HBox.setHgrow(titleDragArea, Priority.ALWAYS);
         navigation.setAlignment(Pos.CENTER_LEFT);
+        navigation.getStyleClass().add("top-nav");
         navigation.getChildren().addAll(Icons.button("house", "主页", this::goHome), selector,
                 Icons.button("plus", "新建工作区", this::newWorkspace),
                 Icons.button("pencil", "编辑工作区（重命名）", this::renameWorkspace),
                 Icons.button("trash-2", "删除工作区", this::deleteWorkspace),
                 Icons.button("search", "快速打开 (Ctrl+P)", () -> WorkspaceKeys.quickOpen(this)));
-        HBox header = new HBox(8, navigation, titleDragArea,
-                Icons.button("settings", "模型及主题设置", settings::open));
+        settingsButton = Icons.button("settings", "模型及主题设置", () -> {
+            BubbleTooltip.hideAll();
+            settings.open();
+        });
+        HBox header = new HBox(0, navigation, titleDragArea);
         header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("top-bar");
         setTop(header);
@@ -491,7 +496,7 @@ public final class MainWindow extends BorderPane {
     Region scaledView() { return scaledView; }
 
     void installWindowBar(javafx.stage.Stage stage, javafx.scene.Scene scene) {
-        new WindowBar(stage, scene, (HBox) getTop(), titleDragArea, themeManager, windowSize);
+        new WindowBar(stage, scene, (HBox) getTop(), titleDragArea, settingsButton, themeManager, windowSize);
     }
 
 }

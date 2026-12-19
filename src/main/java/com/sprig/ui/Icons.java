@@ -1,8 +1,8 @@
 package com.sprig.ui;
 
 import javafx.scene.control.Button;
+import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
-import javafx.scene.control.Tooltip;
 import javafx.scene.text.Font;
 
 import java.io.IOException;
@@ -43,9 +43,14 @@ public final class Icons {
 
     static Button button(String icon, String title) {
         Button button = new Button("", glyph(icon));
+        button.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
         button.setAccessibleText(title);
-        button.setTooltip(new Tooltip(title));
+        BubbleTooltip.install(button, title);
         button.getStyleClass().add("icon");
         return button;
+    }
+
+    static void setTooltip(Button button, String title) {
+        BubbleTooltip.updateText(button, title);
     }
 }

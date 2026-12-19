@@ -17,6 +17,7 @@ final class WindowBar {
     private static final double RESIZE_MARGIN = 5;
     private final Stage stage;
     private final Scene scene;
+    private final Button minimize;
     private final Button maximize;
     private final Region dragArea;
     private final WindowSize windowSize;
@@ -25,7 +26,8 @@ final class WindowBar {
     private Pointer resize;
     private boolean fallbackInstalled;
 
-    WindowBar(Stage stage, Scene scene, HBox toolbar, Region dragArea, ThemeManager themes, WindowSize windowSize) {
+    WindowBar(Stage stage, Scene scene, HBox toolbar, Region dragArea, Button settingsButton,
+              ThemeManager themes, WindowSize windowSize) {
         this.windowSize = windowSize;
         this.stage = stage;
         this.scene = scene;
@@ -34,15 +36,27 @@ final class WindowBar {
         dragArea.setMaxHeight(Double.MAX_VALUE);
         dragArea.setPickOnBounds(true);
 
+        minimize = Icons.button("minus", "最小化", this::minimize);
         maximize = Icons.button("square", "最大化", this::toggleMaximized);
         Button close = Icons.button("x", "关闭窗口", this::close);
         close.getStyleClass().add("window-close");
-        HBox controls = new HBox(
-                Icons.button("minus", "最小化", () -> stage.setIconified(true)), maximize, close);
+        HBox controls = new HBox(0, settingsButton, minimize, maximize, close);
+        for (var node : controls.getChildren()) {
+            if (node instanceof Button btn) {
+                // 避免鼠标点击标题栏按钮后残留键盘焦点描边外框。
+                btn.setFocusTraversable(false);
+                btn.setMaxHeight(Double.MAX_VALUE);
+            }
+        }
         controls.setAlignment(Pos.CENTER_RIGHT);
+        controls.setMaxHeight(Double.MAX_VALUE);
         controls.getStyleClass().add("window-controls");
         toolbar.getChildren().add(controls);
         stage.maximizedProperty().addListener((obs, old, current) -> updateMaximizeButton(current));
+        stage.iconifiedProperty().addListener((obs, old, current) -> clearTransientStates());
+        stage.focusedProperty().addListener((obs, old, current) -> {
+            if (!current) clearTransientStates();
+        });
 
         if (!Win32WindowBridge.install(stage, toolbar, maximize, this::toggleMaximized,
                 themes::currentTheme, this::installFallback, windowSize)) {
@@ -75,20 +89,34 @@ final class WindowBar {
         });
     }
 
+    private void minimize() {
+        clearTransientStates();
+        stage.setIconified(true);
+    }
+
     private void close() {
+        clearTransientStates();
         WindowEvent request = new WindowEvent(stage, WindowEvent.WINDOW_CLOSE_REQUEST);
         Event.fireEvent(stage, request);
         if (!request.isConsumed()) stage.hide();
     }
 
     private void toggleMaximized() {
+        clearTransientStates();
         stage.setMaximized(!stage.isMaximized());
+    }
+
+    private void clearTransientStates() {
+        BubbleTooltip.hideAll();
+        minimize.disarm();
+        maximize.disarm();
+        maximize.getStyleClass().removeAll("nc-hover", "nc-pressed");
     }
 
     private void updateMaximizeButton(boolean maximized) {
         String name = maximized ? "还原窗口" : "最大化";
         maximize.setAccessibleText(name);
-        maximize.getTooltip().setText(name);
+        Icons.setTooltip(maximize, name);
         maximize.setGraphic(Icons.glyph(maximized ? "copy" : "square"));
         scene.setCursor(Cursor.DEFAULT);
     }

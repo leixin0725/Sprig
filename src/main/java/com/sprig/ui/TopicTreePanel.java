@@ -199,7 +199,7 @@ public final class TopicTreePanel extends BorderPane {
         boolean archived = hasNode && node.archived();
         btnArchive.setGraphic(Icons.glyph(archived ? "archive-restore" : "archive"));
         btnArchive.setAccessibleText(archived ? "恢复" : "归档");
-        btnArchive.getTooltip().setText(btnArchive.getAccessibleText());
+        Icons.setTooltip(btnArchive, btnArchive.getAccessibleText());
         btnDelete.setDisable(!hasNode || isRoot);
     }
 }

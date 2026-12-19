@@ -61,7 +61,10 @@ final class Win32WindowBridge {
     static final int HTBOTTOMRIGHT = 17;
 
     private static final int WM_SIZE = 0x0005;
+    private static final int WM_ACTIVATE = 0x0006;
+    private static final int WM_SHOWWINDOW = 0x0018;
     static final int WM_WINDOWPOSCHANGING = 0x0046;
+    private static final int WM_CAPTURECHANGED = 0x0215;
     private static final int WM_ENTERSIZEMOVE = 0x0231;
     private static final int WM_EXITSIZEMOVE = 0x0232;
     static final int WM_SIZING = 0x0214;
@@ -310,6 +313,10 @@ final class Win32WindowBridge {
                 case WM_EXITSIZEMOVE -> placement.end();
                 case WM_SIZE -> placement.syncScreenBeforeResize(oldWndProc, stage.getOutputScaleX());
                 case WM_WINDOWPOSCHANGING -> placement.preparePosition(oldWndProc, lParam);
+                case WM_ACTIVATE -> {
+                    if ((wParam.longValue() & 0xFFFF) == 0) clearTransientState();
+                }
+                case WM_CAPTURECHANGED, WM_SHOWWINDOW -> clearTransientState();
             }
             return switch (uMsg) {
                 case WM_NCCALCSIZE -> handleNcCalcSize(hWnd, wParam, lParam);
@@ -433,6 +440,11 @@ final class Win32WindowBridge {
                     : User32.INSTANCE.CallWindowProc(previous, hWnd, uMsg, wParam, lParam);
         }
 
+        private void clearTransientState() {
+            updateMaxButtonClasses(false, false);
+            Platform.runLater(BubbleTooltip::hideAll);
+        }
+
         private void updateMaxButtonClasses(boolean hovered, boolean pressed) {
             if (maxHovered == hovered && maxPressed == pressed) return;
             maxHovered = hovered;
@@ -440,6 +452,7 @@ final class Win32WindowBridge {
             Platform.runLater(() -> {
                 toggleClass(maximizeButton, "nc-hover", hovered);
                 toggleClass(maximizeButton, "nc-pressed", pressed);
+                BubbleTooltip.setExternalHover(maximizeButton, hovered && !pressed);
             });
         }
 

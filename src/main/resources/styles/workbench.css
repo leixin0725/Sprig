@@ -3,13 +3,14 @@
 .text-input { -fx-highlight-fill: -sprig-accent; -fx-highlight-text-fill: -sprig-on-accent; }
 .workspace-selector { -fx-pref-width: 15.38em; -fx-min-width: 5em; }
 .text { -fx-font-smoothing-type: gray; }
-.top-bar { -fx-padding: 0.28em 0.84em 0.28em 1.12em; }
+.top-bar { -fx-padding: 0 0 0 1.12em; -fx-min-height: 2.8em; }
+.top-bar > .top-nav { -fx-padding: 0.28em 0; }
 .activity-bar {
     -fx-alignment: top-center; -fx-padding: 0; -fx-pref-width: 3.36em;
     -fx-background-color: -sprig-surface; -fx-border-color: -sprig-line; -fx-border-width: 0 1 0 0;
 }
 .activity-bar .icon { -fx-pref-width: 2.52em; -fx-pref-height: 2.52em; }
-.glyph { -fx-font-family: "lucide"; -fx-font-size: 1.25em; -fx-text-fill: -fx-text-background-color; }
+.glyph { -fx-font-family: "lucide"; -fx-font-size: 1.25em; -fx-text-fill: -fx-text-background-color; -fx-padding: 0.08em 0 0 0; }
 .button, .combo-box-base {
     -fx-background-radius: 6; -fx-border-radius: 6;
 }
@@ -17,9 +18,9 @@
     -fx-padding: 0.28em; -fx-background-color: transparent; -fx-background-radius: 6;
     -fx-border-color: transparent; -fx-border-width: 1; -fx-border-radius: 6; -fx-cursor: hand;
 }
-.button.icon:hover, .window-controls .button.icon.nc-hover, .hyperlink:hover, .menu-item:focused { -fx-background-color: -sprig-hover; }
+.button.icon:hover, .hyperlink:hover, .menu-item:focused { -fx-background-color: -sprig-hover; }
 .menu-item:focused .label { -fx-text-fill: -fx-text-background-color; }
-.button.icon:pressed, .window-controls .button.icon.nc-pressed { -fx-background-color: -sprig-selected; }
+.button.icon:pressed { -fx-background-color: -sprig-control-pressed; }
 .button.icon:focused, .hyperlink:focused { -fx-border-color: -sprig-accent; }
 .button.icon:disabled { -fx-opacity: .43; }
 .danger .glyph, .danger .label { -fx-text-fill: -sprig-danger; }
@@ -50,31 +51,43 @@
 .chat-header .button.icon, .panel-header .button.icon { -fx-padding: 0.21em; }
 .mode-badge { -fx-padding: 0.14em 0.84em; -fx-pref-height: 1.82em; -fx-font-size: 0.923em; -fx-background-radius: 0; }
 .split-pane:vertical > .split-pane-divider { -fx-padding: 1 0; }
-.workbench-tabs { -fx-tab-min-height: 2.38em; -fx-tab-max-height: 2.38em; }
-.workbench-tabs > .tab-header-area { -fx-padding: 0.28em 0.28em 0 0.28em; }
+.workbench-tabs { -fx-tab-min-height: 2.66em; -fx-tab-max-height: 2.66em; }
+.workbench-tabs > .tab-header-area { -fx-padding: 0 0.28em 0 0.28em; }
 .workbench-tabs > .tab-header-area > .tab-header-background { -fx-background-color: -sprig-tab-strip; }
-.workbench-tabs .tab {
-    -fx-background-color: transparent; -fx-background-radius: 8;
-    -fx-background-insets: 0 2 2 2; -fx-padding: 0 0.42em 0 0.84em; -fx-border-width: 0;
+.workbench-tabs > .tab-header-area > .headers-region > .tab,
+.workbench-tabs > .tab-header-area > .headers-region > .tab > .tab-container,
+.workbench-tabs > .tab-header-area > .headers-region > .tab > .tab-container > .tab-label {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0; -fx-border-width: 0;
 }
-.workbench-tabs .tab-caption { -fx-pref-width: 12em; }
+.workbench-tabs .chrome-tab-shell { -fx-pref-height: 2.66em; -fx-min-height: 2.66em; }
+.workbench-tabs .chrome-tab-bg { -fx-fill: -fx-background; -fx-stroke-width: 0; }
+.workbench-tabs .chrome-tab-focus { -fx-fill: transparent; -fx-stroke: transparent; -fx-stroke-width: 1.25; }
+.workbench-tabs:focused > .tab-header-area .tab:selected .chrome-tab-focus { -fx-stroke: -sprig-accent; }
+.workbench-tabs .chrome-tab-hover {
+    -fx-background-color: -sprig-hover;
+    -fx-background-radius: 8;
+    -fx-background-insets: 4 3 4 3;
+}
+.workbench-tabs .chrome-tab-divider {
+    -fx-min-width: 1; -fx-pref-width: 1; -fx-max-width: 1;
+    -fx-min-height: 1.12em; -fx-pref-height: 1.12em; -fx-max-height: 1.12em;
+    -fx-background-color: -sprig-line;
+    -fx-translate-y: 0.14em;
+}
+.workbench-tabs .tab-caption { -fx-pref-width: 13.2em; -fx-padding: 0.28em 0.98em 0 1.05em; }
 .workbench-tabs .tab-title { -fx-graphic-text-gap: 0.56em; -fx-text-fill: -fx-text-background-color; }
 .workbench-tabs .tab-title .glyph { -fx-font-size: 1.12em; }
-.workbench-tabs .tab:hover { -fx-background-color: -sprig-hover; }
-.workbench-tabs .tab:selected { -fx-background-color: -fx-background; }
 .workbench-tabs .tab:selected .tab-title { -fx-font-family: "SprigSC600"; -fx-text-fill: -sprig-tab-title; }
 .workbench-tabs:active .tab:selected .tab-title .glyph { -fx-text-fill: -sprig-accent; }
 .workbench-tabs .tab.preview .tab-title { -fx-font-style: italic; -fx-opacity: .8; }
 .workbench-tabs .tab .focus-indicator { -fx-border-color: transparent; }
-.workbench-tabs:focused > .tab-header-area .tab:selected .focus-indicator {
-    -fx-border-color: -sprig-accent; -fx-border-radius: 8;
-}
 .workbench-tabs .tab .button.icon {
     -fx-min-width: 1.68em; -fx-pref-width: 1.68em; -fx-pref-height: 1.68em;
-    -fx-padding: 0; -fx-background-radius: 4;
+    -fx-padding: 0; -fx-background-radius: 999; -fx-border-width: 0;
 }
-.workbench-tabs .tab .icon .glyph { -fx-font-size: 1em; }
-.workbench-tabs .tab .button.icon:hover { -fx-background-color: -sprig-selected; }
+.workbench-tabs .tab .icon .glyph { -fx-font-size: 0.96em; }
+.workbench-tabs .tab .button.icon:hover { -fx-background-color: -sprig-control-hover; }
+.workbench-tabs .tab .button.icon:pressed { -fx-background-color: -sprig-control-pressed; }
 #drop-left, #drop-right, #drop-top, #drop-bottom, #drop-center { -fx-border-color: -sprig-accent; }
 #drop-left { -fx-border-width: 0 0 0 4; }
 #drop-right { -fx-border-width: 0 4 0 0; }
@@ -128,9 +141,29 @@
 .menu-item { -fx-background-radius: 6; }
 .dialog-pane { -fx-background-radius: 8; -fx-border-radius: 8; }
 .tooltip {
-    -fx-background-radius: 6; -fx-border-radius: 6; -fx-padding: 0.35em 0.56em;
-    -fx-background-color: -sprig-surface; -fx-text-fill: -fx-text-background-color;
-    -fx-border-color: -sprig-line; -fx-border-width: 1;
+    -fx-background-radius: 8; -fx-border-radius: 8; -fx-padding: 0.35em 0.65em;
+    -fx-background-color: -sprig-tooltip-bg; -fx-text-fill: -sprig-tooltip-text;
+    -fx-border-width: 0; -fx-font-size: 0.88em;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.32), 10, 0, 0, 3);
+}
+.bubble-tooltip {
+    -fx-spacing: 0;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.36), 10, 0, 0, 3);
+}
+.bubble-tooltip-arrow {
+    -fx-min-width: 10; -fx-pref-width: 10; -fx-max-width: 10;
+    -fx-min-height: 5; -fx-pref-height: 5; -fx-max-height: 5;
+    -fx-background-color: -sprig-tooltip-bg;
+    -fx-shape: "M 0 5 L 5 0 L 10 5 Z";
+}
+.bubble-tooltip-arrow.above { -fx-shape: "M 0 0 L 10 0 L 5 5 Z"; }
+.bubble-tooltip-body {
+    -fx-background-color: -sprig-tooltip-bg;
+    -fx-text-fill: -sprig-tooltip-text;
+    -fx-background-radius: 8;
+    -fx-padding: 0.36em 0.72em;
+    -fx-font-size: 0.88em;
+    -fx-font-family: "SprigSC500";
 }
 .combo-box-popup .list-view { -fx-background-radius: 8; -fx-border-radius: 8; -fx-padding: 0.28em; }
 .scroll-bar { -fx-background-color: transparent; }
@@ -143,13 +176,35 @@
 .top-bar .combo-box { -fx-background-color: -sprig-hover; -fx-border-color: transparent; -fx-background-radius: 6; -fx-border-radius: 6; }
 
 .window-controls .button.icon {
-    -fx-min-width: 2.69em;
-    -fx-min-height: 2.08em;
+    -fx-min-width: 3.22em;
+    -fx-pref-width: 3.22em;
+    -fx-min-height: 2.8em;
+    -fx-padding: 0;
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+    -fx-border-width: 0;
+    -fx-cursor: default;
+}
+.window-controls .button.icon:hover,
+.window-controls .button.icon.nc-hover {
+    -fx-background-color: -sprig-control-hover;
+}
+.window-controls .button.icon:pressed,
+.window-controls .button.icon.nc-pressed {
+    -fx-background-color: -sprig-control-pressed;
+}
+.window-controls .button.icon:focused {
+    -fx-border-color: transparent;
 }
 .window-controls .window-close:hover {
     -fx-background-color: -sprig-danger;
 }
-.window-controls .window-close:hover .glyph {
+.window-controls .window-close:pressed {
+    -fx-background-color: derive(-sprig-danger, -12%);
+}
+.window-controls .window-close:hover .glyph,
+.window-controls .window-close:pressed .glyph {
     -fx-text-fill: white;
 }
 
