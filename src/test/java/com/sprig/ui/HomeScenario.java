@@ -54,6 +54,21 @@ final class HomeScenario {
         });
         waitFor(() -> !w.isDisabled() && w.bench.current() != null && w.catalog.find("files/资料.md") != null);
         String root = fx(() -> w.bench.layout.active.selected.id());
+        fx(() -> {
+            w.applyCss();
+            w.layout();
+            var home = w.lookup(".home-slot .button");
+            var bounds = home.localToScene(home.getLayoutBounds());
+            var buttons = w.lookupAll(".activity-bar .button");
+            assertFalse(buttons.isEmpty());
+            for (var button : buttons) {
+                var other = button.localToScene(button.getLayoutBounds());
+                assertEquals(bounds.getCenterX(), other.getCenterX(), 1);
+                assertEquals(bounds.getWidth(), other.getWidth(), 1);
+                assertEquals(bounds.getHeight(), other.getHeight(), 1);
+            }
+            return null;
+        });
         assertEquals(1, ctx.workspaceService().listWorkspaces().size());
         assertEquals(1, fx(() -> w.nodes.size()));
         for (int index = 1; index <= 4; index++) ctx.workspaceService().createWorkspace("空项目 " + index);

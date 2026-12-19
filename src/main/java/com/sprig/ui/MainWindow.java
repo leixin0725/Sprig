@@ -33,7 +33,7 @@ public final class MainWindow extends BorderPane {
     final ExternalOpenSupport externalOpenSupport;
     final WorkspaceDialogs dialogs;
     private final HomeView home;
-    private final HBox navigation = new HBox(8);
+    private final HBox navigation = new HBox(4);
     private final WorkspaceService workspaces;
     private final WorkbenchState state;
     final WindowSettings settings;
@@ -99,11 +99,16 @@ public final class MainWindow extends BorderPane {
         HBox.setHgrow(titleDragArea, Priority.ALWAYS);
         navigation.setAlignment(Pos.CENTER_LEFT);
         navigation.getStyleClass().add("top-nav");
-        navigation.getChildren().addAll(Icons.button("house", "主页", this::goHome), selector,
+        StackPane homeSlot = new StackPane(Icons.button("house", "主页", this::goHome));
+        homeSlot.getStyleClass().add("home-slot");
+        HBox actions = new HBox(8, selector,
                 Icons.button("plus", "新建工作区", this::newWorkspace),
                 Icons.button("pencil", "编辑工作区（重命名）", this::renameWorkspace),
                 Icons.button("trash-2", "删除工作区", this::deleteWorkspace),
                 Icons.button("search", "快速打开 (Ctrl+P)", () -> WorkspaceKeys.quickOpen(this)));
+        actions.setAlignment(Pos.CENTER_LEFT);
+        actions.getStyleClass().add("workspace-actions");
+        navigation.getChildren().addAll(homeSlot, actions);
         settingsButton = Icons.button("settings", "模型及主题设置", () -> {
             BubbleTooltip.hideAll();
             settings.open();

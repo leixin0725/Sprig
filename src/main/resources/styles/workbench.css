@@ -3,13 +3,18 @@
 .text-input { -fx-highlight-fill: -sprig-accent; -fx-highlight-text-fill: -sprig-on-accent; }
 .workspace-selector { -fx-pref-width: 15.38em; -fx-min-width: 5em; }
 .text { -fx-font-smoothing-type: gray; }
-.top-bar { -fx-padding: 0 0 0 1.12em; -fx-min-height: 2.8em; }
-.top-bar > .top-nav { -fx-padding: 0.28em 0; }
-.activity-bar {
-    -fx-alignment: top-center; -fx-padding: 0; -fx-pref-width: 3.36em;
-    -fx-background-color: -sprig-surface; -fx-border-color: -sprig-line; -fx-border-width: 0 1 0 0;
+.top-bar { -fx-min-height: 2.8em; }
+.workspace-actions { -fx-padding: 0.28em 0; }
+.home-slot, .activity-bar {
+    -fx-min-width: 3.36em; -fx-pref-width: 3.36em;
+    -fx-padding: 0; -fx-border-width: 0 1 0 0;
 }
-.activity-bar .icon { -fx-pref-width: 2.52em; -fx-pref-height: 2.52em; }
+.home-slot { -fx-border-color: transparent; }
+.activity-bar {
+    -fx-alignment: top-center;
+    -fx-background-color: -sprig-surface; -fx-border-color: -sprig-line;
+}
+.home-slot .icon, .activity-bar .icon { -fx-pref-width: 2.52em; -fx-pref-height: 2.52em; }
 .glyph { -fx-font-family: "lucide"; -fx-font-size: 1.25em; -fx-text-fill: -fx-text-background-color; -fx-padding: 0.08em 0 0 0; }
 .button, .combo-box-base {
     -fx-background-radius: 6; -fx-border-radius: 6;
