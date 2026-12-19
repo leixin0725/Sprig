@@ -28,7 +28,7 @@
 
 ## D05 · 受限局部 WebView 排版与原生交互
 - **决策**：导航、标签、分屏、Composer 和文件编辑使用 JavaFX 原生控件。聊天与 Markdown 文档共用 [MarkdownRenderService](src/main/java/com/sprig/ui/MarkdownRenderService.java) 和 [ReadingView](src/main/java/com/sprig/ui/ReadingView.java)。每个阅读区使用一个局部 WebView，消息交互由 Java 校验并派发。
-- **文字渲染**：2026-12-12 在 Windows 125% 缩放、JavaFX 21.0.5 下对照，WebView 的 LCD 模式产生彩色笔画边缘，改用与原生界面一致的灰度抗锯齿。原生小字换用微软雅黑 UI 后横画更均匀。将字号取整到物理像素未稳定改善观感，保留原缩放逻辑。字体微调指令缺失的独立影响尚未证实。
+- **文字渲染**：2026-12-12 在 Windows 125% 缩放、JavaFX 21.0.5 下对照，WebView 的 LCD 模式产生彩色笔画边缘，改用与原生界面一致的灰度抗锯齿。原生小字换用微软雅黑 UI 后横画更均匀。将字号取整到物理像素未稳定改善观感，保留原缩放逻辑。字体微调指令缺失的独立影响尚未证实。2026-12-19 实测同版本中 `Font.getFamilies()` 同样会固定字体缓存，须在全部随包字体完成 `Font.loadFont()` 后再检测系统字体，否则 `SprigLatin` / `SprigSC` 会全部失效并退回系统两档字重。
 - **脚本边界**：为支持局部更新、原位编辑、代码高亮、公式排版、精确选区、查找和滚动，阅读页通过 CSP 的 SHA-256 白名单只允许运行随包提供的固定脚本。保留 HTML 转义和 URL 清洗，禁止内容脚本、远程加载、外部导航及通用 Java 桥。
 - **图片边界**：Java 校验工作区内相对路径、真实文件位置和位图内容后才内嵌 PNG、JPEG 或 GIF。随包 Emoji 位图仅来自静态资源。图片读取仅供阅读区使用，不扩大文本文件工具权限。
 

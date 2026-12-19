@@ -6,12 +6,18 @@ import java.io.IOException;
 
 /** 阅读区离线字体。每个进程只注册一次，避免每个 WebView 内嵌整套中文字库。 */
 final class ReadingFonts {
-    static final boolean USE_WINDOWS_FONT = System.getProperty("os.name").startsWith("Windows")
-            && Font.getFamilies().contains("Microsoft YaHei UI");
     private static final int[] WEIGHTS = {400, 500, 600, 700};
     private static boolean loaded;
+    // 2026-12-19 实测 JavaFX 21.0.5 中 Font.getFamilies() 同样会固定字体缓存，须先完成 Font.loadFont()。
+    static final boolean USE_WINDOWS_FONT = detectWindowsFont();
 
     private ReadingFonts() {}
+
+    private static boolean detectWindowsFont() {
+        load();
+        return System.getProperty("os.name").startsWith("Windows")
+                && Font.getFamilies().contains("Microsoft YaHei UI");
+    }
 
     // 2026-12-12 实测 JavaFX 21.0.5 的 WebKit 首次查询时缓存字体族，须在构造首个 WebView 前完成注册。
     static synchronized void load() {

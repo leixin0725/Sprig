@@ -93,6 +93,7 @@ class ReadingScenario {
                 if (samples != null) checkSamples(service, java.nio.file.Path.of(samples));
                 return null;
             });
+            verifyRenderedFontWeights();
         } finally {
             fx(() -> { if (stage != null) stage.close(); return null; });
             Platform.exit();
@@ -111,6 +112,76 @@ class ReadingScenario {
             assertEquals(6, js("new Set([...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h=>h.tagName)).size"));
             assertEquals(true, js("document.querySelectorAll('.katex').length >= 2"));
             assertEquals(true, js("document.documentElement.scrollWidth <= innerWidth"));
+        }
+    }
+
+    // 仅断言 getComputedStyle().fontWeight 无法发现随包字体被回退，须校验实际渲染墨水量单调递增。
+    private void verifyRenderedFontWeights() throws Exception {
+        fx(() -> {
+            js("""
+                    window.__weightProbeReady = false;
+                    const box = document.createElement('div');
+                    box.id = 'weight-probe';
+                    box.style.cssText = 'position:fixed;inset:0;background:#000;color:#fff;z-index:9999;padding:12px;margin:0;';
+                    const add = (id, family, weight, text) => {
+                        const row = document.createElement('div');
+                        const span = document.createElement('span');
+                        span.id = id;
+                        span.textContent = text;
+                        span.style.cssText = `display:inline-block;font-family:${family};font-weight:${weight};font-size:24px;line-height:1.2;padding:2px 6px;margin:2px;font-style:normal;`;
+                        row.append(span);
+                        box.append(row);
+                    };
+                    for (const w of [400, 500, 600, 700]) add('zh-' + w, '"Sprig Chinese"', w, '标题加粗测试');
+                    for (const w of [400, 500, 600, 700]) add('en-' + w, 'Inter', w, 'Heading Bold');
+                    document.body.append(box);
+                    requestAnimationFrame(() => requestAnimationFrame(() => window.__weightProbeReady = true));
+                    """);
+            return null;
+        });
+        until(() -> Boolean.TRUE.equals(js("window.__weightProbeReady")));
+        fx(() -> {
+            try {
+                var scene = stage.getScene();
+                var image = scene.snapshot(null);
+                assertStrictlyIncreasingWeights("zh", image, scene);
+                assertStrictlyIncreasingWeights("en", image, scene);
+            } finally {
+                js("document.getElementById('weight-probe')?.remove();");
+            }
+            return null;
+        });
+    }
+
+    private void assertStrictlyIncreasingWeights(String prefix, javafx.scene.image.WritableImage image, Scene scene) {
+        double sx = image.getWidth() / scene.getWidth();
+        double sy = image.getHeight() / scene.getHeight();
+        var reader = image.getPixelReader();
+        int[] weights = {400, 500, 600, 700};
+        double[] inks = new double[weights.length];
+        for (int i = 0; i < weights.length; i++) {
+            String[] r = js("""
+                    (() => {
+                        const b = document.getElementById('%s-%d').getBoundingClientRect();
+                        return [b.left, b.top, b.right, b.bottom].join(',');
+                    })()
+                    """.formatted(prefix, weights[i])).toString().split(",");
+            int x0 = Math.max(0, (int) Math.floor(Double.parseDouble(r[0]) * sx));
+            int y0 = Math.max(0, (int) Math.floor(Double.parseDouble(r[1]) * sy));
+            int x1 = Math.min((int) image.getWidth(), (int) Math.ceil(Double.parseDouble(r[2]) * sx));
+            int y1 = Math.min((int) image.getHeight(), (int) Math.ceil(Double.parseDouble(r[3]) * sy));
+            double sum = 0;
+            for (int y = y0; y < y1; y++) {
+                for (int x = x0; x < x1; x++) {
+                    sum += ((reader.getArgb(x, y) >> 8) & 0xff) / 255.0;
+                }
+            }
+            inks[i] = sum;
+        }
+        String summary = String.format("%s inks: 400=%.1f, 500=%.1f, 600=%.1f, 700=%.1f",
+                prefix, inks[0], inks[1], inks[2], inks[3]);
+        for (int i = 1; i < inks.length; i++) {
+            assertTrue(inks[i] > inks[i - 1], summary);
         }
     }
 
