@@ -90,10 +90,15 @@ public final class LangChain4jModelClient implements ModelClient {
         StreamingChatModel model;
         AppSettings settings;
         try {
-            settings = Objects.requireNonNullElseGet(settingsSupplier.get(), AppSettings::defaults);
+            settings = turnRequest.settings() != null ? turnRequest.settings()
+                    : Objects.requireNonNullElseGet(settingsSupplier.get(), AppSettings::defaults);
+            if (explicitModel == null && settings.effectiveApiKey().isBlank()) {
+                onTerminal.accept(new ModelTerminal(RequestStatus.FAILED, "", "请在设置中配置 API Key 或使用离线预览"));
+                return () -> {};
+            }
             model = explicitModel != null ? explicitModel : createModelFromSettings(settings);
         } catch (RuntimeException ex) {
-            onTerminal.accept(new ModelTerminal(RequestStatus.FAILED, "", ex.getMessage()));
+            onTerminal.accept(new ModelTerminal(RequestStatus.FAILED, "", "模型初始化失败，请检查模型配置"));
             return () -> {
             };
         }
@@ -107,7 +112,7 @@ public final class LangChain4jModelClient implements ModelClient {
                         onToolCall == null ? ignored -> { } : onToolCall, onTerminal);
             } catch (RuntimeException failure) {
                 if (!cancelled.get()) {
-                    onTerminal.accept(new ModelTerminal(RequestStatus.FAILED, "", failure.getMessage()));
+                    onTerminal.accept(new ModelTerminal(RequestStatus.FAILED, "", "模型调用失败，请检查网络和模型配置"));
                 }
             }
         }, "sprig-model-loop");
@@ -351,7 +356,7 @@ public final class LangChain4jModelClient implements ModelClient {
                         roundBuffer.toString(),
                         null,
                         null,
-                        error != null ? error.getMessage() : "模型流式调用失败"));
+                        "模型流式调用失败，请检查网络、访问权限和模型配置"));
             }
         });
 
@@ -367,7 +372,7 @@ public final class LangChain4jModelClient implements ModelClient {
             Thread.currentThread().interrupt();
             return new RoundOutcome(null, roundBuffer.toString(), null, null, "请求被中断");
         } catch (Exception ex) {
-            return new RoundOutcome(null, roundBuffer.toString(), null, null, ex.getMessage());
+            return new RoundOutcome(null, roundBuffer.toString(), null, null, "模型调用异常，请稍后重试");
         }
     }
 
@@ -389,9 +394,6 @@ public final class LangChain4jModelClient implements ModelClient {
 
     private StreamingChatModel createModelFromSettings(AppSettings settings) {
         String apiKey = settings.effectiveApiKey();
-        if (apiKey.isBlank()) {
-            throw new IllegalStateException("未检测到 API Key，请点击顶部「设置」配置模型提供商与 API Key（或使用预览入口进行离线体验）");
-        }
         String effectiveBaseUrl = settings.effectiveBaseUrl();
         String effectiveModelId = settings.effectiveModelId();
         var builder = OpenAiStreamingChatModel.builder()

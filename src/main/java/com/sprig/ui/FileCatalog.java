@@ -25,6 +25,7 @@ final class FileCatalog {
     void refresh() {
         int revision = ++generation;
         String ws = w.workspace();
+        if (ws == null) return;
         w.tasks.run(() -> {
             var list = w.files.listFiles(ws, null, false);
             w.rememberFiles(ws, list);

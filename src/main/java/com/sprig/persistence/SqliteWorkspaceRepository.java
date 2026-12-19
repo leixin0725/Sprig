@@ -4,6 +4,7 @@ import com.sprig.application.SprigException;
 import com.sprig.application.WorkspaceRepository;
 import com.sprig.domain.TopicNode;
 import com.sprig.domain.Workspace;
+import com.sprig.domain.WorkspacePreview;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -24,6 +25,47 @@ public final class SqliteWorkspaceRepository implements WorkspaceRepository {
 
     public SqliteWorkspaceRepository(DatabaseManager databaseManager) {
         this.databaseManager = Objects.requireNonNull(databaseManager, "databaseManager must not be null");
+    }
+
+    @Override
+    public List<WorkspacePreview> recentWorkspaces(int limit) {
+        // 使用节点序号索引跳过历史正文，每个未归档节点仅用最后一条可见消息参与排序。
+        String sql = """
+                WITH candidates AS (
+                    SELECT n.workspace_id, m.id, m.created_at,
+                           row_number() OVER (PARTITION BY n.workspace_id
+                               ORDER BY rtrim(m.created_at, 'Z') DESC, m.rowid DESC) AS position
+                    FROM nodes n JOIN chat_messages m ON m.rowid = (
+                        SELECT rowid FROM chat_messages
+                        WHERE node_id = n.id AND role IN ('USER', 'ASSISTANT')
+                          AND trim(content, char(9,10,11,12,13,32,12288)) <> ''
+                        ORDER BY seq DESC LIMIT 1
+                    )
+                    WHERE n.archived = 0
+                )
+                SELECT w.id, w.name, coalesce(c.created_at, w.created_at) AS activity,
+                       coalesce(m.content, '暂无消息') AS summary
+                FROM workspaces w
+                LEFT JOIN candidates c ON c.workspace_id = w.id AND c.position = 1
+                LEFT JOIN chat_messages m ON m.id = c.id
+                ORDER BY rtrim(coalesce(c.created_at, w.created_at), 'Z') DESC, w.id
+                LIMIT ?
+                """;
+        try (Connection conn = databaseManager.openConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, limit);
+            List<WorkspacePreview> result = new ArrayList<>();
+            try (ResultSet rows = stmt.executeQuery()) {
+                while (rows.next()) {
+                    result.add(new WorkspacePreview(rows.getString("id"), rows.getString("name"),
+                            Instant.parse(rows.getString("activity")),
+                            rows.getString("summary").strip().replaceAll("(?U)\\s+", " ")));
+                }
+            }
+            return result;
+        } catch (SQLException ex) {
+            throw new SprigException("读取最近工作区失败", ex);
+        }
     }
 
     @Override

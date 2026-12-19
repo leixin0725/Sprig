@@ -30,7 +30,6 @@ import com.sprig.tools.AgentToolRegistry;
 
 import java.nio.file.Path;
 import java.util.Objects;
-import java.util.function.Function;
 
 /**
  * 显式构造器装配容器，分别支持正式运行与离线预览。
@@ -72,24 +71,23 @@ public final class SprigContext implements AutoCloseable {
     public static SprigContext createProduction(Path dataDir) {
         return create(
                 dataDir,
-                settingsService -> new LangChain4jModelClient(settingsService::getSettings),
+                new LangChain4jModelClient(),
                 "正式模式");
     }
 
     public static SprigContext createPreview(Path tempDataDir) {
-        return create(tempDataDir, ignored -> new FakeModelClient(), "离线预览 (假模型)");
+        return create(tempDataDir, new FakeModelClient(), "离线预览 (假模型)");
     }
 
     private static SprigContext create(
             Path dataDir,
-            Function<SettingsService, ModelClient> modelClientFactory,
+            ModelClient modelClient,
             String modeLabel) {
         DatabaseManager db = new DatabaseManager(dataDir.resolve("sprig.db"));
         db.initializeSchema();
 
         SettingsRepository settingsRepo = new SqliteSettingsRepository(db);
         SettingsService settingsService = new SettingsService(settingsRepo);
-        ModelClient modelClient = modelClientFactory.apply(settingsService);
 
         WorkspaceRepository wsRepo = new SqliteWorkspaceRepository(db);
         NodeRepository nodeRepo = new SqliteNodeRepository(db);
@@ -106,7 +104,7 @@ public final class SprigContext implements AutoCloseable {
         AgentToolRegistry toolRegistry = new AgentToolRegistry(fileService, searchService, nodeRepo, msgRepo);
 
         ChatService chatService = new ChatService(msgRepo, wsRepo, modelClient, toolRegistry, contextAssemblyService,
-                new com.sprig.persistence.SqliteUsageRepository(db));
+                new com.sprig.persistence.SqliteUsageRepository(db), settingsService);
         TopicTreeService topicTreeService = new TopicTreeService(wsRepo, nodeRepo, msgRepo, storage, chatService);
         return new SprigContext(
                 workspaceService,

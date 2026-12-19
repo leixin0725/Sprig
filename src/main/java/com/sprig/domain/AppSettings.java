@@ -62,6 +62,11 @@ public record AppSettings(
         };
     }
 
+    @Override
+    public String toString() {
+        return provider.displayName() + " · " + effectiveModelId();
+    }
+
     public String effectiveBaseUrl() {
         return baseUrl.isBlank() ? provider.defaultBaseUrl() : baseUrl;
     }

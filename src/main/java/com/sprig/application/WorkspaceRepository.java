@@ -2,6 +2,7 @@ package com.sprig.application;
 
 import com.sprig.domain.TopicNode;
 import com.sprig.domain.Workspace;
+import com.sprig.domain.WorkspacePreview;
 
 import java.util.List;
 import java.util.Optional;
@@ -14,6 +15,8 @@ public interface WorkspaceRepository {
     void createWithRootNode(Workspace workspace, TopicNode rootNode);
 
     List<Workspace> findAllOrderByUpdatedDesc();
+
+    List<WorkspacePreview> recentWorkspaces(int limit);
 
     Optional<Workspace> findById(String workspaceId);
 

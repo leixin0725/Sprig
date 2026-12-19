@@ -2,6 +2,9 @@ package com.sprig.application;
 
 import com.sprig.domain.AppSettings;
 import com.sprig.domain.AppTheme;
+import com.sprig.domain.ModelCatalog;
+import com.sprig.domain.ModelCatalog.Profile;
+import java.util.List;
 import com.sprig.domain.ModelProviderPreset;
 import com.sprig.persistence.DatabaseManager;
 import com.sprig.persistence.SqliteSettingsRepository;
@@ -90,5 +93,49 @@ class SettingsServiceTest {
                 "",
                 AppTheme.LIGHT
         )));
+    }
+
+    @Test
+    void migratesOnceAndKeepsExplicitSelectionsUntilDeleted() throws Exception {
+        DatabaseManager db = new DatabaseManager(tempDir.resolve("legacy.db"));
+        db.initializeSchema();
+        try (var conn = db.openConnection(); var stmt = conn.createStatement()) {
+            stmt.executeUpdate("""
+                    INSERT INTO app_settings VALUES ('model.provider','CUSTOM'), ('model.model_id','shared'),
+                    ('model.base_url','https://a.invalid'), ('model.api_key','legacy'),
+                    ('model.context_window_tokens','4096'), ('ui.theme','DARK'), ('ui.zoom_percent.v2','125')
+                    """);
+            stmt.executeUpdate("INSERT INTO workspaces VALUES ('one','one','one','today','today')");
+        }
+        SettingsService service = new SettingsService(new SqliteSettingsRepository(db));
+        Profile first = service.catalog().profiles().getFirst();
+        assertEquals(new AppSettings(ModelProviderPreset.CUSTOM, "https://a.invalid", "shared",
+                "legacy", AppTheme.DARK, 125, 4096), first.settings());
+        org.junit.jupiter.api.Assertions.assertFalse(first.settings().toString().contains("legacy"));
+        try (var conn = db.openConnection(); var stmt = conn.createStatement();
+             var rows = stmt.executeQuery("SELECT key FROM app_settings WHERE key='model.api_key'")) {
+            org.junit.jupiter.api.Assertions.assertFalse(rows.next());
+        }
+        db.initializeSchema();
+        service.refresh();
+        assertEquals(List.of(first), service.catalog().profiles());
+        Profile second = new Profile("second", "另一个端点", new AppSettings(ModelProviderPreset.CUSTOM,
+                "https://b.invalid", "shared", "", AppTheme.DARK, 125));
+        service.updateSettings(new ModelCatalog(List.of(first, second), first.id(), service.catalog().overrides()));
+        service.select("one", first.id());
+        service.select(null, second.id());
+        SettingsService restart = new SettingsService(new SqliteSettingsRepository(db));
+        assertEquals(first.settings(), restart.effective("one"));
+        assertEquals(second.settings(), restart.effective("two"));
+        restart.updateSettings(restart.catalog());
+        assertEquals(first.settings(), restart.effective("one"));
+        restart.select("one", null);
+        assertEquals(second.settings(), restart.effective("one"));
+        restart.select("one", first.id());
+        restart.updateSettings(new ModelCatalog(List.of(second), second.id(), restart.catalog().overrides()));
+        assertEquals(0, restart.catalog().overrides().size());
+        assertEquals(second.settings(), restart.effective("one"));
+        assertThrows(SprigException.class, () -> restart.select(null, first.id()));
+        assertEquals(second.settings(), restart.getSettings());
     }
 }

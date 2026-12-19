@@ -53,6 +53,19 @@ public final class DatabaseManager {
                     );
                     """);
             stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS model_profiles (
+                        id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, provider TEXT NOT NULL,
+                        base_url TEXT NOT NULL, model_id TEXT NOT NULL, api_key TEXT NOT NULL,
+                        context_window INTEGER NOT NULL
+                    )
+                    """);
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS workspace_models (
+                        workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+                        profile_id TEXT NOT NULL REFERENCES model_profiles(id) ON DELETE CASCADE
+                    )
+                    """);
+            stmt.execute("""
                     CREATE TABLE IF NOT EXISTS nodes (
                         id TEXT PRIMARY KEY NOT NULL,
                         workspace_id TEXT NOT NULL,

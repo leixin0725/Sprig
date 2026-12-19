@@ -71,21 +71,25 @@ Sprig/
 ## 核心模块详解
 
 ### `application` 与 `domain`
-- **工作区与话题树**（[WorkspaceService.java](src/main/java/com/sprig/application/WorkspaceService.java)、[TopicTreeService.java](src/main/java/com/sprig/application/TopicTreeService.java)）：工作区选择器旁可新建、编辑名称或删除当前工作区。重命名保留目录和话题，文件仍在文件面板编辑。删除前须结束进行中的对话并确认，随后级联删除话题、对话和工作区目录。删除最后一个工作区时自动创建默认工作区。话题树支持手动建子节点、从历史用户消息改写建枝（仅复制分叉点前历史，保留原对话与父认知）、子树归档/恢复（退出 `listActiveNodes` 与常规检索）及级联删除。
+- **工作区与话题树**（[WorkspaceService.java](src/main/java/com/sprig/application/WorkspaceService.java)、[TopicTreeService.java](src/main/java/com/sprig/application/TopicTreeService.java)）：工作区选择器旁可新建、编辑名称或删除当前工作区。重命名保留目录和话题，文件仍在文件面板编辑。删除前须结束进行中的对话并确认，随后级联删除话题、对话和工作区目录。删除最后一个工作区后返回空主页。话题树支持手动建子节点、从历史用户消息改写建枝（仅复制分叉点前历史，保留原对话与父认知）、子树归档/恢复（退出 `listActiveNodes` 与常规检索）及级联删除。
 - **对话与请求状态机**（[ChatService.java](src/main/java/com/sprig/application/ChatService.java)）：发送前先落库用户输入与 `PENDING` 占位，按 `(workspaceId, nodeId, requestId)` 绑定后台流式回调，同节点防重入、多节点可并行；支持取消与不重复用户消息的手动重试。
 - **共享文件与中文检索**（[WorkspaceFileService.java](src/main/java/com/sprig/application/WorkspaceFileService.java)、[WorkspaceSearchService.java](src/main/java/com/sprig/application/WorkspaceSearchService.java)）：统一处理 `files/` 与 `nodes/<nodeId>/` 下 UTF-8 文本文件（扩展名以 `SUPPORTED_EXTENSIONS` 为准），实施真实路径越界校验、单文件写锁、乐观时间戳冲突检测与 `cognition.md` 删除保护；检索通过 SQLite `instr` 与按需文本扫描匹配中文短词并排除归档节点。
 - **引用与上下文构建**（[ReferenceService.java](src/main/java/com/sprig/application/ReferenceService.java)、[ContextAssemblyService.java](src/main/java/com/sprig/application/ContextAssemblyService.java)）：支持话题、文件和单条消息的固定或单次临时引用，按预算（`12000` 字符）与短文件阈值（`2500` 字符）混合加载，执行来源去重并生成 [RequestInspection](src/main/java/com/sprig/domain/RequestInspection.java)。
 
 ### `model` 与 `tools`
-- **多提供商模型适配与受限工具循环**（[LangChain4jModelClient.java](src/main/java/com/sprig/model/LangChain4jModelClient.java)）：通过 [SettingsService.java](src/main/java/com/sprig/application/SettingsService.java) 实时读取 SQLite 中保存的模型提供商（支持 DeepSeek、OpenAI、通义千问及自定义 OpenAI 兼容端点）、Base URL、模型名与 API Key（留空时回退环境变量），单轮最多 `6` 次工具迭代、总超时 `90s`。
+- **多提供商模型适配与受限工具循环**（[LangChain4jModelClient.java](src/main/java/com/sprig/model/LangChain4jModelClient.java)）：通过 [SettingsService.java](src/main/java/com/sprig/application/SettingsService.java) 管理 SQLite 中的具名配置，旧版单套设置首次加载时迁移为全局默认。每次提交或重试时固定本轮配置，流式回复和工具循环共用该快照。配置包括模型提供商（支持 DeepSeek、OpenAI、通义千问及自定义 OpenAI 兼容端点）、Base URL、模型名与 API Key（留空时回退环境变量），单轮最多 `6` 次工具迭代、总超时 `90s`。
 - **工具集**（[AgentToolRegistry.java](src/main/java/com/sprig/tools/AgentToolRegistry.java)）：提供 `list_workspace_files`、`read_workspace_file`、`write_workspace_file`、`delete_workspace_file`、`search_workspace`、`read_node_messages` 与 `propose_branch`（结果截断上限 `6000` 字符）。
 
 ### `ui`
 
+- **启动与导航**。每次启动进入 [主页](src/main/java/com/sprig/ui/HomeView.java)，浏览和暂存附件不会创建工作区。最近列表按未归档话题的最新用户或助手消息排序，空工作区按创建时间排序。默认显示前五项，可展开全部，点击或按 Enter 恢复工作台。顶栏主页按钮保留工作台现场和后台回复。
+- **首次发送**。输入正文，可附多个 UTF-8 文本文件，点击发送或按 Ctrl+Enter。预检通过后自动创建工作区并在根话题引用导入的文件。部分导入失败时检查根草稿并手动发送，打开失败可重新打开同一工作区。主页草稿和待导入路径仅保留至本次退出。
+- **模型选择**。主页菜单更改全局默认，工作台菜单固定当前工作区所有话题和分屏的模型。选择具体配置即使与默认相同也会固定，选择“跟随全局默认”解除固定。通过“管理模型…”新增、编辑或删除配置，删除有引用的配置需确认，保存后相关工作区恢复跟随。离线预览始终使用假模型。
+
 输入框下方的[用量状态栏](src/main/java/com/sprig/ui/UsageBar.java)支持悬停查看三个区域。
 
 - **节点与工作区**分别累计输入和输出 Token、模型调用及工具执行次数。缓存命中率按提供明细的输入总量加权。节点浮层还显示最近一轮统计。SQLite 自升级后逐次记录，重试单独计量，归档或删除节点保留工作区消耗，删除工作区时一并清除。
-- **上下文窗口**显示当前节点最近一次有实测输入的调用占比，工具循环只取最后一次实测值。分项按请求各部分文本长度估算，以 `~` 标识。草稿不参与计算。
+- **上下文窗口**以当前模型容量计算本节点最近一次实测输入的占比，切换模型保留历史用量，工具循环只取最后一次实测值。分项按请求各部分文本长度估算，以 `~` 标识。草稿不参与计算。
 - **模型设置**中的上下文窗口可手动填写正整数 Token 数，留空按提供商和模型名识别。未知容量仅显示实测输入，未上报的用量显示 `—`。此设置不改变上下文拼装预算。
 
 - [MainWindow](src/main/java/com/sprig/ui/MainWindow.java) 协调工作区、混合侧栏和导航。[WorkbenchLayout](src/main/java/com/sprig/ui/WorkbenchLayout.java) 保存递归分屏、各组标签与焦点。[Workbench](src/main/java/com/sprig/ui/Workbench.java) 使用 JavaFX TabPane、SplitPane 和拖放事件，避免引入包含浮动窗口的完整停靠框架。
@@ -102,7 +106,7 @@ Sprig/
 
 ### 阅读与导航
 
-标签栏常显关闭按钮，选中标签与内容区同色，活动分屏的选中图标使用强调色。单击预览，双击或通过菜单转为正式标签。拖动标签可排序、跨组移动或拖至内容区边缘分屏。再次打开对象会定位已有标签。主题和模型通过全局设置切换。主题与全局缩放可即时预览，取消会恢复原设置，保存后记住选择。缩放范围为 80% 至 150%，覆盖工作台控件、聊天和文档。新 100% 采用原 110% 的尺寸基准。首次升级时，原 100% 和 110% 均使用新 100%，其余档位按比例就近换算。界面采用全局圆角体系（Windows 11 原生窗口/弹窗圆角与统一控件圆角）；顶部栏非控件区域支持 Windows 原生窗口手势（拖曳移动、边缘停靠 Aero Snap、最大化下拉还原、双击最大化/还原、右键系统菜单、`Win+方向键` 及悬停最大化按钮弹出 Snap Layouts）。
+标签栏常显关闭按钮，选中标签与内容区同色，活动分屏的选中图标使用强调色。单击预览，双击或通过菜单转为正式标签。拖动标签可排序、跨组移动或拖至内容区边缘分屏。再次打开对象会定位已有标签。主题与全局缩放可即时预览，取消会恢复原设置，保存后记住选择。缩放范围为 80% 至 150%，覆盖工作台控件、聊天和文档。新 100% 采用原 110% 的尺寸基准。首次升级时，原 100% 和 110% 均使用新 100%，其余档位按比例就近换算。界面采用全局圆角体系（Windows 11 原生窗口/弹窗圆角与统一控件圆角）；顶部栏非控件区域支持 Windows 原生窗口手势（拖曳移动、边缘停靠 Aero Snap、最大化下拉还原、双击最大化/还原、右键系统菜单、`Win+方向键` 及悬停最大化按钮弹出 Snap Layouts）。
 
 普通窗口拖到另一台显示器后，Sprig 会将窗口移入目标工作区，仅在放不下时缩小。拖回空间充足的显示器后恢复上次手动设置的尺寸。最大化、贴靠和跨屏自动缩小均不覆盖保存的普通窗口尺寸。
 
@@ -125,7 +129,7 @@ Sprig/
 
 ## 开发与运行
 
-- **环境要求**：Temurin JDK 21（`JAVA_HOME` 指向 JDK 21）、Maven 3.9.16（仓库内置 `./mvnw.cmd`）。正式模式联网调用模型需设置环境变量 `DEEPSEEK_API_KEY`。
+- **环境要求**：Temurin JDK 21（`JAVA_HOME` 指向 JDK 21）、Maven 3.9.16（仓库内置 `./mvnw.cmd`）。正式模式需为所用配置提供 API Key。默认 DeepSeek 配置可从环境变量 `DEEPSEEK_API_KEY` 读取。
 - **运行全部测试**：
   ```powershell
   .\mvnw.cmd test

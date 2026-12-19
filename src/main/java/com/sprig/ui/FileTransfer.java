@@ -78,12 +78,17 @@ final class FileTransfer {
     }
 
     static void choose(MainWindow w, Consumer<WorkspaceFileEntry> done) {
+        var files = chooseFiles(w);
+        if (!files.isEmpty()) upload(w, files, done);
+    }
+
+    static List<File> chooseFiles(MainWindow w) {
         var chooser = new FileChooser();
         chooser.setTitle("上传文本文件");
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("UTF-8 文本文件",
                 WorkspaceFileService.SUPPORTED_EXTENSIONS.stream().map(ext -> "*" + ext).toList()));
         var files = chooser.showOpenMultipleDialog(w.getScene().getWindow());
-        if (files != null) upload(w, files, done);
+        return files == null ? List.of() : files;
     }
 
     static void upload(MainWindow w, List<File> files, Consumer<WorkspaceFileEntry> done) {
