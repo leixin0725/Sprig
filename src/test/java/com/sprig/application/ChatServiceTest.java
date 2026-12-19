@@ -1,5 +1,6 @@
 package com.sprig.application;
 
+import com.sprig.domain.AppSettings;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.MessageRole;
 import com.sprig.domain.RequestStatus;
@@ -53,6 +54,9 @@ class ChatServiceTest {
         CountDownLatch doneB = new CountDownLatch(1);
         List<String> terminalLog = new CopyOnWriteArrayList<>();
 
+        AppSettings first = AppSettings.defaults();
+        AppSettings second = new AppSettings(first.provider(), "https://second.invalid", "model-b", "", first.theme());
+        List<AppSettings> calls = new CopyOnWriteArrayList<>();
         ModelClient gatedClient = (turnRequest, onDelta, onToolCall, onTerminal) -> {
             String last = turnRequest.history().getLast().content();
             if ("A".equals(last)) {
@@ -61,9 +65,11 @@ class ChatServiceTest {
                     releaseA.await(2, TimeUnit.SECONDS);
                 } catch (InterruptedException ignored) {
                 }
+                calls.add(turnRequest.settings());
                 onDelta.accept("回复A");
                 onTerminal.accept(new ModelClient.ModelTerminal(RequestStatus.COMPLETED, "回复A", null));
             } else {
+                calls.add(turnRequest.settings());
                 onDelta.accept("回复B");
                 onTerminal.accept(new ModelClient.ModelTerminal(RequestStatus.COMPLETED, "回复B", null));
             }
@@ -89,19 +95,20 @@ class ChatServiceTest {
                 }
             };
 
-            chatService.sendMessage(ws.id(), nodeA.id(), "A", listener);
+            chatService.sendMessage(ws.id(), nodeA.id(), "A", List.of(), listener, first);
             assertTrue(startedA.await(1, TimeUnit.SECONDS));
 
             // 同节点禁止重复发送
             assertThrows(SprigException.class, () -> chatService.sendMessage(ws.id(), nodeA.id(), "A2", listener));
 
             // 另一节点可并发完成，且不串线
-            chatService.sendMessage(ws.id(), nodeB.id(), "B", listener);
+            chatService.sendMessage(ws.id(), nodeB.id(), "B", List.of(), listener, second);
             assertTrue(doneB.await(2, TimeUnit.SECONDS));
 
             releaseA.countDown();
             assertTrue(doneA.await(2, TimeUnit.SECONDS));
 
+            assertEquals(List.of(second, first), calls);
             assertEquals("回复A", msgRepo.findByNodeId(nodeA.id()).getLast().content());
             assertEquals("回复B", msgRepo.findByNodeId(nodeB.id()).getLast().content());
             assertTrue(terminalLog.contains(nodeA.id() + ":回复A"));

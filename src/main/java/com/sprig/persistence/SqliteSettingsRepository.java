@@ -11,12 +11,18 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import com.sprig.domain.ModelCatalog;
+import com.sprig.domain.ModelCatalog.Profile;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 
 /**
- * 基于 SQLite app_settings 表的应用设置仓储。
+ * 首次加载时将旧模型设置与密钥一起迁移到配置表，界面偏好继续独立保存。
  */
 public final class SqliteSettingsRepository implements SettingsRepository {
 
@@ -34,18 +40,48 @@ public final class SqliteSettingsRepository implements SettingsRepository {
         this.db = Objects.requireNonNull(db, "db must not be null");
     }
 
-    @Override
+    private static final String KEY_DEFAULT = "model.default_id";
+
     public AppSettings load() {
+        return loadCatalog().effective(null).settings();
+    }
+
+    @Override
+    public ModelCatalog loadCatalog() {
         Map<String, String> values = new HashMap<>();
-        try (Connection conn = db.openConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery("SELECT key, value FROM app_settings")) {
-            while (rs.next()) {
-                values.put(rs.getString("key"), rs.getString("value"));
+        Map<String, String> overrides = new HashMap<>();
+        List<Profile> profiles = new ArrayList<>();
+        try (Connection conn = db.openConnection(); Statement stmt = conn.createStatement()) {
+            try (ResultSet rs = stmt.executeQuery("SELECT key, value FROM app_settings")) {
+                while (rs.next()) values.put(rs.getString("key"), rs.getString("value"));
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT * FROM model_profiles ORDER BY rowid")) {
+                while (rs.next()) {
+                    AppSettings settings = new AppSettings(ModelProviderPreset.fromName(rs.getString("provider")),
+                            rs.getString("base_url"), rs.getString("model_id"), rs.getString("api_key"),
+                            AppTheme.fromName(values.get(KEY_THEME)), parseInt(values.get(KEY_ZOOM), AppSettings.DEFAULT_ZOOM),
+                            rs.getInt("context_window"));
+                    profiles.add(new Profile(rs.getString("id"), rs.getString("name"), settings));
+                }
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT workspace_id, profile_id FROM workspace_models")) {
+                while (rs.next()) overrides.put(rs.getString("workspace_id"), rs.getString("profile_id"));
             }
         } catch (SQLException ex) {
             throw new SprigException("读取应用设置失败", ex);
         }
+        if (profiles.isEmpty()) {
+            AppSettings previous = legacy(values);
+            String id = UUID.randomUUID().toString();
+            ModelCatalog initial = new ModelCatalog(List.of(new Profile(id, previous.effectiveModelId(), previous)),
+                    id, overrides);
+            save(initial, true);
+            return initial;
+        }
+        return new ModelCatalog(profiles, values.get(KEY_DEFAULT), overrides);
+    }
+
+    private AppSettings legacy(Map<String, String> values) {
         if (values.isEmpty()) {
             return AppSettings.defaults();
         }
@@ -68,32 +104,101 @@ public final class SqliteSettingsRepository implements SettingsRepository {
     }
 
     @Override
-    public void save(AppSettings settings) {
-        Objects.requireNonNull(settings, "settings must not be null");
-        Map<String, String> entries = Map.of(
-                KEY_PROVIDER, settings.provider().name(),
-                KEY_BASE_URL, settings.baseUrl(),
-                KEY_MODEL_ID, settings.modelId(),
-                KEY_API_KEY, settings.apiKey(),
-                KEY_THEME, settings.theme().name(),
-                KEY_WINDOW, Integer.toString(settings.contextWindowOverride()),
-                KEY_ZOOM, Integer.toString(settings.zoomPercent())
-        );
-        String sql = """
-                INSERT INTO app_settings (key, value) VALUES (?, ?)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value
-                """;
+    public void save(ModelCatalog catalog) {
+        save(catalog, false);
+    }
+
+    private void save(ModelCatalog catalog, boolean migrating) {
+        write(conn -> {
+            AppSettings current = catalog.effective(null).settings();
+            put(conn, KEY_THEME, current.theme().name());
+            if (!migrating) put(conn, KEY_ZOOM, Integer.toString(current.zoomPercent()));
+            put(conn, KEY_DEFAULT, catalog.defaultId());
+            if (migrating) removeLegacyKeys(conn);
+            for (Profile profile : catalog.profiles()) saveProfile(conn, profile);
+            List<String> removed = new ArrayList<>();
+            try (Statement stmt = conn.createStatement();
+                 ResultSet rs = stmt.executeQuery("SELECT id FROM model_profiles")) {
+                while (rs.next()) {
+                    String id = rs.getString("id");
+                    if (catalog.profiles().stream().noneMatch(profile -> profile.id().equals(id))) removed.add(id);
+                }
+            }
+            try (PreparedStatement stmt = conn.prepareStatement("DELETE FROM model_profiles WHERE id = ?")) {
+                for (String id : removed) {
+                    stmt.setString(1, id);
+                    stmt.executeUpdate();
+                }
+            }
+        });
+    }
+
+    private void removeLegacyKeys(Connection conn) throws SQLException {
+        try (PreparedStatement stmt = conn.prepareStatement("DELETE FROM app_settings WHERE key=?")) {
+            for (String key : List.of(KEY_PROVIDER, KEY_BASE_URL, KEY_MODEL_ID, KEY_API_KEY, KEY_WINDOW)) {
+                stmt.setString(1, key);
+                stmt.addBatch();
+            }
+            stmt.executeBatch();
+        }
+    }
+
+    private void saveProfile(Connection conn, Profile profile) throws SQLException {
+        // REPLACE 会触发外键级联删除，使编辑配置意外清除工作区选择。
+        try (PreparedStatement stmt = conn.prepareStatement("""
+                INSERT INTO model_profiles(id,name,provider,base_url,model_id,api_key,context_window)
+                VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                name=excluded.name, provider=excluded.provider, base_url=excluded.base_url,
+                model_id=excluded.model_id, api_key=excluded.api_key, context_window=excluded.context_window
+                """)) {
+            AppSettings settings = profile.settings();
+            stmt.setString(1, profile.id());
+            stmt.setString(2, profile.name());
+            stmt.setString(3, settings.provider().name());
+            stmt.setString(4, settings.baseUrl());
+            stmt.setString(5, settings.modelId());
+            stmt.setString(6, settings.apiKey());
+            stmt.setInt(7, settings.contextWindowOverride());
+            stmt.executeUpdate();
+        }
+    }
+
+    @Override
+    public void select(String workspaceId, String profileId) {
+        write(conn -> {
+            if (workspaceId == null) {
+                put(conn, KEY_DEFAULT, profileId);
+                return;
+            }
+            String sql = profileId == null ? "DELETE FROM workspace_models WHERE workspace_id=?"
+                    : "INSERT OR REPLACE INTO workspace_models(workspace_id,profile_id) VALUES(?,?)";
+            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                stmt.setString(1, workspaceId);
+                if (profileId != null) stmt.setString(2, profileId);
+                stmt.executeUpdate();
+            }
+        });
+    }
+
+    private void put(Connection conn, String key, String value) throws SQLException {
+        try (PreparedStatement stmt = conn.prepareStatement("INSERT OR REPLACE INTO app_settings(key,value) VALUES(?,?)")) {
+            stmt.setString(1, key);
+            stmt.setString(2, value);
+            stmt.executeUpdate();
+        }
+    }
+
+    private interface Write {
+        void run(Connection conn) throws SQLException;
+    }
+
+    private void write(Write operation) {
         try (Connection conn = db.openConnection()) {
             conn.setAutoCommit(false);
-            try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                for (Map.Entry<String, String> entry : entries.entrySet()) {
-                    ps.setString(1, entry.getKey());
-                    ps.setString(2, entry.getValue());
-                    ps.addBatch();
-                }
-                ps.executeBatch();
+            try {
+                operation.run(conn);
                 conn.commit();
-            } catch (SQLException ex) {
+            } catch (SQLException | RuntimeException ex) {
                 conn.rollback();
                 throw ex;
             }

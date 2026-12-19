@@ -2,13 +2,10 @@ package com.sprig.ui;
 
 import com.sprig.domain.*;
 import javafx.application.Platform;
-import javafx.css.PseudoClass;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
-import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.*;
-import javafx.scene.text.Text;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Consumer;
@@ -16,48 +13,28 @@ import java.util.function.Consumer;
 import static com.sprig.domain.ReferenceTargetType.*;
 
 /** 未发送内容归属于话题；页面关闭只解除控件绑定。 */
-final class Composer extends VBox {
-    private static final PseudoClass EXPANDED = PseudoClass.getPseudoClass("expanded");
+final class Composer extends MessageInput {
     private final MainWindow w;
     private final ContentKey key;
     private final WorkbenchState.Draft draft;
-    private final TextArea input = new TextArea();
-    private final FlowPane chips = new FlowPane(4, 4);
-    private final Button submit;
-    private final Consumer<String> send;
     private List<ContextReference> pinned = List.of();
-    private boolean busy;
     private boolean pending;
     private boolean archived;
-    private boolean disposed;
 
     Composer(MainWindow w, ContentKey key, WorkbenchState.Draft draft, Consumer<String> send) {
+        super(w, key.workspace(), "输入消息，@ 引用话题或文件", send);
         this.w = w;
         this.key = key;
         this.draft = draft;
-        this.send = send;
-        getStyleClass().add("composer");
-        input.setPromptText("输入消息，@ 引用话题或文件");
-        input.setWrapText(true);
-        input.setPrefRowCount(1);
         input.setText(draft.text);
-        submit = Icons.button("arrow-up", "发送 (Ctrl+Enter)", this::submit);
-        submit.getStyleClass().add("primary-button");
-        Region space = new Region();
-        HBox.setHgrow(space, Priority.ALWAYS);
-        HBox bar = new HBox(4, Icons.button("at-sign", "引用", this::choose),
-                Icons.button("paperclip", "导入并引用文本文件", this::attach), space, submit);
-        bar.setAlignment(Pos.CENTER_LEFT);
-        getChildren().addAll(chips, input, bar);
+        bar.getChildren().addAll(0, List.of(Icons.button("at-sign", "引用", this::choose),
+                Icons.button("paperclip", "导入并引用文本文件", this::attach)));
+        submit.addEventFilter(javafx.event.ActionEvent.ACTION, this::stopIfBusy);
         input.textProperty().addListener((o, old, value) -> {
             draft.text = value;
-            resizeInput();
             update();
             w.changed();
         });
-        input.fontProperty().addListener(o -> resizeInput());
-        input.widthProperty().addListener(o -> resizeInput());
-        input.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
         input.addEventFilter(KeyEvent.KEY_TYPED, e -> {
             if ("@".equals(e.getCharacter()) && !e.isControlDown()
                     && (input.getCaretPosition() == 0 || Character.isWhitespace(input.getText().charAt(input.getCaretPosition() - 1)))) {
@@ -68,29 +45,13 @@ final class Composer extends VBox {
         FileTransfer.install(w, this, this::referenceFile, this::referenceFile);
         refreshPinned();
         redraw();
+        update();
     }
 
-    private void keyPressed(KeyEvent e) {
-        if (e.getCode() == KeyCode.ENTER && e.isControlDown()) {
-            e.consume();
-            if (!busy && !submit.isDisabled()) submit();
-        }
-    }
-
-    private void resizeInput() {
-        Text text = new Text(input.getText() + " ");
-        text.setFont(input.getFont());
-        double em = input.getFont().getSize();
-        text.setWrappingWidth(Math.max(3 * em, input.getWidth() - 2 * em));
-        double limit = 11 * em;
-        double height = Math.clamp(text.getLayoutBounds().getHeight() + 1.5 * em, 3 * em, limit);
-        input.setPrefHeight(Math.ceil(height));
-        input.pseudoClassStateChanged(EXPANDED, height >= limit);
-    }
-
-    private void submit() {
-        if (busy) w.tasks.run(() -> { w.chat.cancelRequest(key.id()); return true; }, unused -> {});
-        else send.accept(input.getText());
+    private void stopIfBusy(javafx.event.ActionEvent event) {
+        if (!busy) return;
+        event.consume();
+        w.tasks.run(() -> { w.chat.cancelRequest(key.id()); return true; }, unused -> {});
     }
 
     void state(boolean archived, boolean busy) {
@@ -118,7 +79,6 @@ final class Composer extends VBox {
     }
 
     void focus() { input.requestFocus(); }
-    void dispose() { disposed = true; }
 
     void sent() {
         input.setText(draft.text);

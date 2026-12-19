@@ -77,7 +77,7 @@ Sprig/
 - **引用与上下文构建**（[ReferenceService.java](src/main/java/com/sprig/application/ReferenceService.java)、[ContextAssemblyService.java](src/main/java/com/sprig/application/ContextAssemblyService.java)）：支持话题、文件和单条消息的固定或单次临时引用，按预算（`12000` 字符）与短文件阈值（`2500` 字符）混合加载，执行来源去重并生成 [RequestInspection](src/main/java/com/sprig/domain/RequestInspection.java)。
 
 ### `model` 与 `tools`
-- **多提供商模型适配与受限工具循环**（[LangChain4jModelClient.java](src/main/java/com/sprig/model/LangChain4jModelClient.java)）：通过 [SettingsService.java](src/main/java/com/sprig/application/SettingsService.java) 实时读取 SQLite 中保存的模型提供商（支持 DeepSeek、OpenAI、通义千问及自定义 OpenAI 兼容端点）、Base URL、模型名与 API Key（留空时回退环境变量），单轮最多 `6` 次工具迭代、总超时 `90s`。
+- **多提供商模型适配与受限工具循环**（[LangChain4jModelClient.java](src/main/java/com/sprig/model/LangChain4jModelClient.java)）：通过 [SettingsService.java](src/main/java/com/sprig/application/SettingsService.java) 管理 SQLite 中的具名配置，旧版单套设置首次加载时迁移为全局默认。每次提交或重试时固定本轮配置，流式回复和工具循环共用该快照。配置包括模型提供商（支持 DeepSeek、OpenAI、通义千问及自定义 OpenAI 兼容端点）、Base URL、模型名与 API Key（留空时回退环境变量），单轮最多 `6` 次工具迭代、总超时 `90s`。
 - **工具集**（[AgentToolRegistry.java](src/main/java/com/sprig/tools/AgentToolRegistry.java)）：提供 `list_workspace_files`、`read_workspace_file`、`write_workspace_file`、`delete_workspace_file`、`search_workspace`、`read_node_messages` 与 `propose_branch`（结果截断上限 `6000` 字符）。
 
 ### `ui`
@@ -123,7 +123,7 @@ Sprig/
 
 ## 开发与运行
 
-- **环境要求**：Temurin JDK 21（`JAVA_HOME` 指向 JDK 21）、Maven 3.9.16（仓库内置 `./mvnw.cmd`）。正式模式联网调用模型需设置环境变量 `DEEPSEEK_API_KEY`。
+- **环境要求**：Temurin JDK 21（`JAVA_HOME` 指向 JDK 21）、Maven 3.9.16（仓库内置 `./mvnw.cmd`）。正式模式需为所用配置提供 API Key。默认 DeepSeek 配置可从环境变量 `DEEPSEEK_API_KEY` 读取。
 - **运行全部测试**：
   ```powershell
   .\mvnw.cmd test

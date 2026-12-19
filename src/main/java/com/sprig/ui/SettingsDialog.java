@@ -1,6 +1,13 @@
 package com.sprig.ui;
 
+import com.sprig.application.SettingsService;
+import com.sprig.domain.ModelCatalog;
+import com.sprig.domain.ModelCatalog.Profile;
 import com.sprig.domain.AppSettings;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import javafx.scene.layout.VBox;
 import com.sprig.domain.AppTheme;
 import com.sprig.domain.ModelProviderPreset;
 import javafx.event.ActionEvent;
@@ -26,7 +33,7 @@ import java.util.function.IntConsumer;
 /**
  * 应用设置弹窗：配置模型提供商、Base URL、模型名称、API Key 与全窗口主题。
  */
-public final class SettingsDialog extends Dialog<AppSettings> {
+public final class SettingsDialog extends Dialog<ModelCatalog> {
 
     private final ComboBox<ModelProviderPreset> cmbProvider = new ComboBox<>();
     private final TextField txtBaseUrl = new TextField();
@@ -40,8 +47,22 @@ public final class SettingsDialog extends Dialog<AppSettings> {
     private final ComboBox<Integer> cmbZoom = new ComboBox<>();
     private final ThemeManager themeManager;
 
-    public SettingsDialog(AppSettings current, ThemeManager themeManager, IntConsumer previewZoom) {
-        Objects.requireNonNull(current, "current settings must not be null");
+    private final ModelCatalog original;
+    private final List<Profile> profiles;
+    private final ComboBox<Profile> choices = new ComboBox<>();
+    private final TextField name = new TextField();
+    private final Button add = new Button("新增");
+    private final Button remove = new Button("删除");
+    private final Button makeDefault = new Button("设为全局默认");
+    private String defaultId;
+    private int active;
+    private boolean loading;
+
+    public SettingsDialog(SettingsService service, ThemeManager themeManager, IntConsumer previewZoom) {
+        original = service.catalog();
+        profiles = new ArrayList<>(original.profiles());
+        defaultId = original.defaultId();
+        AppSettings current = original.effective(null).settings();
         this.themeManager = Objects.requireNonNull(themeManager, "themeManager must not be null");
 
         setTitle("Sprig 设置");
@@ -51,6 +72,7 @@ public final class SettingsDialog extends Dialog<AppSettings> {
 
         initControls(current);
         bindEvents();
+        display(profiles.indexOf(original.effective(null)));
         cmbZoom.valueProperty().addListener((obs, previous, value) -> {
             if (value != null) previewZoom.accept(value);
         });
@@ -76,7 +98,7 @@ public final class SettingsDialog extends Dialog<AppSettings> {
             }
         });
 
-        setResultConverter(buttonType -> buttonType == ButtonType.OK ? buildResult() : null);
+        setResultConverter(buttonType -> buttonType == ButtonType.OK ? buildCatalog() : null);
     }
 
     private void initControls(AppSettings current) {
@@ -145,27 +167,31 @@ public final class SettingsDialog extends Dialog<AppSettings> {
         cmbZoom.setValue(current.zoomPercent());
         cmbZoom.setMaxWidth(Double.MAX_VALUE);
 
+        initGrid(keyRow);
+    }
+
+    private void initGrid(HBox keyRow) {
         GridPane grid = new GridPane();
         grid.setHgap(12);
         grid.setVgap(8);
         grid.setPadding(new Insets(16, 16, 12, 16));
         grid.setPrefWidth(550);
 
-        grid.add(new Label("模型提供商:"), 0, 0);
-        grid.add(cmbProvider, 1, 0);
-        grid.add(new Label("Base URL:"), 0, 1);
-        grid.add(txtBaseUrl, 1, 1);
-        grid.add(new Label("模型名称:"), 0, 2);
-        grid.add(txtModelId, 1, 2);
-        grid.add(new Label("上下文窗口:"), 0, 3);
-        grid.add(txtWindow, 1, 3);
-        grid.add(new Label("API Key:"), 0, 4);
-        grid.add(keyRow, 1, 4);
-        grid.add(lblKeyHint, 1, 5);
-        grid.add(new Label("界面主题:"), 0, 6);
-        grid.add(cmbTheme, 1, 6);
-        grid.add(new Label("全局缩放:"), 0, 7);
-        grid.add(cmbZoom, 1, 7);
+        grid.add(new Label("模型提供商:"), 0, 1);
+        grid.add(cmbProvider, 1, 1);
+        grid.add(new Label("Base URL:"), 0, 2);
+        grid.add(txtBaseUrl, 1, 2);
+        grid.add(new Label("模型名称:"), 0, 3);
+        grid.add(txtModelId, 1, 3);
+        grid.add(new Label("上下文窗口:"), 0, 4);
+        grid.add(txtWindow, 1, 4);
+        grid.add(new Label("API Key:"), 0, 5);
+        grid.add(keyRow, 1, 5);
+        grid.add(lblKeyHint, 1, 6);
+        grid.add(new Label("界面主题:"), 0, 7);
+        grid.add(cmbTheme, 1, 7);
+        grid.add(new Label("全局缩放:"), 0, 8);
+        grid.add(cmbZoom, 1, 8);
 
         GridPane.setHgrow(cmbProvider, Priority.ALWAYS);
         GridPane.setHgrow(txtBaseUrl, Priority.ALWAYS);
@@ -173,10 +199,107 @@ public final class SettingsDialog extends Dialog<AppSettings> {
         GridPane.setHgrow(keyRow, Priority.ALWAYS);
         GridPane.setHgrow(cmbTheme, Priority.ALWAYS);
 
-        getDialogPane().setContent(grid);
+        choices.setMaxWidth(Double.MAX_VALUE);
+        choices.setMinWidth(100);
+        HBox.setHgrow(choices, Priority.ALWAYS);
+        HBox actions = new HBox(8, choices, add, remove, makeDefault);
+        actions.setPadding(new Insets(8, 16, 0, 16));
+        grid.add(new Label("显示名:"), 0, 0);
+        grid.add(name, 1, 0);
+        getDialogPane().setContent(new VBox(actions, grid));
+    }
+
+    private void display(int index) {
+        loading = true;
+        active = index;
+        Profile profile = profiles.get(index);
+        choices.getItems().setAll(profiles);
+        choices.getSelectionModel().select(index);
+        boolean isDefault = profile.id().equals(defaultId);
+        remove.setDisable(isDefault);
+        makeDefault.setDisable(isDefault);
+        makeDefault.setText(isDefault ? "全局默认" : "设为全局默认");
+        AppSettings settings = profile.settings();
+        name.setText(profile.name());
+        chkShowApiKey.setSelected(false);
+        cmbProvider.setValue(settings.provider());
+        txtBaseUrl.setText(settings.effectiveBaseUrl());
+        txtModelId.setText(settings.effectiveModelId());
+        txtApiKeyHidden.setText(settings.apiKey());
+        txtWindow.setText(settings.contextWindowOverride() == 0 ? "" : Integer.toString(settings.contextWindowOverride()));
+        loading = false;
+    }
+
+    private void remember() {
+        profiles.set(active, new Profile(profiles.get(active).id(), name.getText().strip(), buildResult()));
+    }
+
+    private void choose(int index) {
+        if (loading || index < 0 || index == active) return;
+        if (saveDraft()) display(index);
+    }
+
+    private boolean saveDraft() {
+        String error = validateInputs();
+        if (error == null) {
+            remember();
+            return true;
+        }
+        loading = true;
+        choices.getSelectionModel().select(active);
+        loading = false;
+        Alert alert = new Alert(Alert.AlertType.WARNING, error, ButtonType.OK);
+        themeManager.styleDialog(alert);
+        alert.showAndWait();
+        return false;
+    }
+
+    private void addProfile() {
+        if (!saveDraft()) return;
+        String next = "新配置";
+        List<String> names = profiles.stream().map(Profile::name).toList();
+        for (int suffix = 2; names.contains(next); suffix++) next = "新配置 " + suffix;
+        profiles.add(new Profile(UUID.randomUUID().toString(), next, AppSettings.defaults()));
+        display(profiles.size() - 1);
+        name.requestFocus();
+        name.selectAll();
+    }
+
+    private void changeDefault() {
+        if (!saveDraft()) return;
+        defaultId = profiles.get(active).id();
+        display(active);
+    }
+
+    private void deleteProfile() {
+        String id = profiles.get(active).id();
+        long count = original.overrides().values().stream().filter(id::equals).count();
+        if (count > 0) {
+            Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
+                    "保存后，" + count + " 个工作区将改为跟随全局默认。确认删除？", ButtonType.OK, ButtonType.CANCEL);
+            themeManager.styleDialog(alert);
+            if (alert.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+        }
+        profiles.remove(active);
+        display(Math.min(active, profiles.size() - 1));
+    }
+
+    private ModelCatalog buildCatalog() {
+        remember();
+        List<Profile> updated = profiles.stream().map(profile -> {
+            AppSettings settings = profile.settings();
+            return new Profile(profile.id(), profile.name(), new AppSettings(settings.provider(), settings.baseUrl(),
+                    settings.modelId(), settings.apiKey(), cmbTheme.getValue(), cmbZoom.getValue(),
+                    settings.contextWindowOverride()));
+        }).toList();
+        return new ModelCatalog(updated, defaultId, original.overrides());
     }
 
     private void bindEvents() {
+        choices.setOnAction(event -> choose(choices.getSelectionModel().getSelectedIndex()));
+        remove.setOnAction(event -> deleteProfile());
+        makeDefault.setOnAction(event -> changeDefault());
+        add.setOnAction(event -> addProfile());
         cmbTheme.valueProperty().addListener((obs, previous, theme) -> {
             if (theme == null) return;
             themeManager.setTheme(theme);
@@ -234,6 +357,11 @@ public final class SettingsDialog extends Dialog<AppSettings> {
     }
 
     private String validateInputs() {
+        String displayName = name.getText().strip();
+        if (displayName.isBlank()) return "显示名不能为空。";
+        for (int index = 0; index < profiles.size(); index++) {
+            if (active != index && profiles.get(index).name().equals(displayName)) return "显示名已存在。";
+        }
         String url = txtBaseUrl.getText() == null ? "" : txtBaseUrl.getText().trim();
         if (url.isBlank() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
             return "Base URL 必须以 http:// 或 https:// 开头。";

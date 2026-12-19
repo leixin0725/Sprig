@@ -29,6 +29,13 @@ final class UsageBar extends HBox {
     private final Label workspace = indicator(Icons.glyph("database"));
     private final Label context = indicator(ring());
     private UsageSnapshot data;
+    private int currentCapacity;
+
+    void capacity(int tokens) {
+        currentCapacity = tokens;
+        summarize();
+        if (popup.isShowing() && popup.getOwnerNode() == context) showDetails(context);
+    }
 
     UsageBar() {
         getStyleClass().add("usage-bar");
@@ -69,8 +76,8 @@ final class UsageBar extends HBox {
         node.setText(summary("节点", data == null ? null : data.node()));
         workspace.setText(summary("工作区", data == null ? null : data.workspace()));
         CallUsage last = data == null ? null : data.last();
-        double ratio = last == null || last.capacity() <= 0 ? 0 : (double) last.input() / last.capacity();
-        context.setText(last == null ? "—" : last.capacity() > 0 ? percent(ratio) : compact(last.input()) + " tok");
+        double ratio = last == null || currentCapacity <= 0 ? 0 : (double) last.input() / currentCapacity;
+        context.setText(last == null ? "—" : currentCapacity > 0 ? percent(ratio) : compact(last.input()) + " tok");
         progress.setLength(-360 * Math.min(1, ratio));
         context.getStyleClass().removeAll("usage-warning", "usage-danger");
         if (ratio >= .8) context.getStyleClass().add(ratio >= .95 ? "usage-danger" : "usage-warning");
@@ -123,11 +130,11 @@ final class UsageBar extends HBox {
 
     private void showContext(VBox card, CallUsage last) {
         if (last == null) {
-            card.getChildren().add(heading("上下文窗口", "暂无实测输入"));
+            card.getChildren().add(heading("当前上下文窗口", currentCapacity > 0 ? compact(currentCapacity) : "容量未知"));
             return;
         }
-        String capacity = last.capacity() > 0 ? compact(last.capacity()) : "容量未知";
-        String title = last.capacity() > 0 ? "上下文已用 " + context.getText() : "上下文已用";
+        String capacity = currentCapacity > 0 ? compact(currentCapacity) : "容量未知";
+        String title = currentCapacity > 0 ? "最近输入占当前窗口 " + context.getText() : "最近输入";
         card.getChildren().add(heading(title, number(last.input()) + " / " + capacity));
         int[] weights = {last.systemChars(), last.toolChars(), last.messageChars(), last.referenceChars()};
         long chars = java.util.Arrays.stream(weights).asLongStream().sum();
@@ -138,8 +145,8 @@ final class UsageBar extends HBox {
     private void showSources(VBox card, CallUsage last, int[] weights, long chars) {
         HBox bar = new HBox();
         bar.getStyleClass().add("usage-scale");
-        double fraction = last.capacity() > 0 ? Math.min(1, (double) last.input() / last.capacity()) : 1;
-        if (last.capacity() > 0) card.getChildren().add(bar);
+        double fraction = currentCapacity > 0 ? Math.min(1, (double) last.input() / currentCapacity) : 1;
+        if (currentCapacity > 0) card.getChildren().add(bar);
         for (int i = 0; i < weights.length; i++) {
             double share = (double) weights[i] / chars;
             Rectangle segment = new Rectangle(0, 5);

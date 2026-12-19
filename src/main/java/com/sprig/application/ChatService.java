@@ -1,5 +1,6 @@
 package com.sprig.application;
 
+import com.sprig.domain.AppSettings;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.ChatEvent;
@@ -158,9 +159,14 @@ public final class ChatService implements AutoCloseable {
 
     public String sendMessage(String workspaceId, String nodeId, String rawContent,
                               List<ContextReference> references, ChatStreamListener listener) {
+        return sendMessage(workspaceId, nodeId, rawContent, references, listener, null);
+    }
+
+    public String sendMessage(String workspaceId, String nodeId, String rawContent,
+                              List<ContextReference> references, ChatStreamListener listener, AppSettings settings) {
         reserveNode(nodeId);
         try {
-            return createTurn(workspaceId, nodeId, rawContent, references, listener);
+            return createTurn(workspaceId, nodeId, rawContent, references, listener, settings);
         } finally {
             starting.remove(nodeId);
         }
@@ -177,7 +183,7 @@ public final class ChatService implements AutoCloseable {
             String nodeId,
             String rawContent,
             List<ContextReference> temporaryReferences,
-            ChatStreamListener listener) {
+            ChatStreamListener listener, AppSettings settings) {
         Objects.requireNonNull(workspaceId, "workspaceId must not be null");
         Objects.requireNonNull(nodeId, "nodeId must not be null");
         Objects.requireNonNull(listener, "listener must not be null");
@@ -210,7 +216,7 @@ public final class ChatService implements AutoCloseable {
                 .filter(m -> !m.id().equals(assistantMsgId))
                 .toList();
 
-        launchModelExecution(workspaceId, nodeId, requestId, assistantMsgId, history, temporaryReferences, listener);
+        launchModelExecution(workspaceId, nodeId, requestId, assistantMsgId, history, temporaryReferences, listener, settings);
         return requestId;
     }
 
@@ -219,15 +225,19 @@ public final class ChatService implements AutoCloseable {
     }
 
     public String retryRequest(String workspaceId, String nodeId, String requestId, ChatStreamListener listener) {
+        return retryRequest(workspaceId, nodeId, requestId, listener, null);
+    }
+
+    public String retryRequest(String workspaceId, String nodeId, String requestId, ChatStreamListener listener, AppSettings settings) {
         reserveNode(nodeId);
         try {
-            return retryTurn(workspaceId, nodeId, requestId, listener);
+            return retryTurn(workspaceId, nodeId, requestId, listener, settings);
         } finally {
             starting.remove(nodeId);
         }
     }
 
-    private String retryTurn(String workspaceId, String nodeId, String requestId, ChatStreamListener listener) {
+    private String retryTurn(String workspaceId, String nodeId, String requestId, ChatStreamListener listener, AppSettings settings) {
         Objects.requireNonNull(workspaceId, "workspaceId must not be null");
         Objects.requireNonNull(nodeId, "nodeId must not be null");
         Objects.requireNonNull(requestId, "requestId must not be null");
@@ -259,7 +269,7 @@ public final class ChatService implements AutoCloseable {
             throw new SprigException("找不到原用户输入消息，无法重试");
         }
         List<ChatMessage> history = all.subList(0, userIdx + 1);
-        launchModelExecution(workspaceId, nodeId, requestId, record.assistantMessageId(), history, List.of(), listener);
+        launchModelExecution(workspaceId, nodeId, requestId, record.assistantMessageId(), history, List.of(), listener, settings);
         return requestId;
     }
 
@@ -306,7 +316,7 @@ public final class ChatService implements AutoCloseable {
             String assistantMessageId,
             List<ChatMessage> history,
             List<ContextReference> temporaryReferences,
-            ChatStreamListener listener) {
+            ChatStreamListener listener, AppSettings settings) {
         List<ContextReference> refs = temporaryReferences == null ? List.of() : List.copyOf(temporaryReferences);
         ActiveRequest active = new ActiveRequest(workspaceId, nodeId, requestId, assistantMessageId, listener);
         if (activeByNode.putIfAbsent(nodeId, active) != null) {
@@ -327,7 +337,7 @@ public final class ChatService implements AutoCloseable {
                         assembled == null ? history : assembled.recentHistory(), toolExecutor,
                         assembled == null ? 0 : assembled.sources().stream()
                                 .filter(source -> !source.sourceKey().startsWith("history:"))
-                                .mapToInt(com.sprig.domain.ContextSourceReport::charsUsed).sum());
+                                .mapToInt(com.sprig.domain.ContextSourceReport::charsUsed).sum(), settings);
                 ModelClient.ModelExecution execution = modelClient.streamChat(
                         turnRequest,
                         delta -> handleDelta(active, delta),

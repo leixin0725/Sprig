@@ -1,5 +1,6 @@
 package com.sprig.application;
 
+import com.sprig.domain.AppSettings;
 import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.RequestStatus;
@@ -45,11 +46,12 @@ public interface ModelClient {
             String systemPrompt,
             List<ChatMessage> history,
             ToolExecutorPort toolExecutor,
-            int referenceChars
+            int referenceChars,
+            AppSettings settings
     ) {
         public ChatTurnRequest(String workspaceId, String nodeId, String systemPrompt,
                                List<ChatMessage> history, ToolExecutorPort toolExecutor) {
-            this(workspaceId, nodeId, systemPrompt, history, toolExecutor, 0);
+            this(workspaceId, nodeId, systemPrompt, history, toolExecutor, 0, null);
         }
 
     }

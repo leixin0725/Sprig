@@ -27,7 +27,7 @@ public final class MainWindow extends BorderPane {
     final FileCatalog catalog = new FileCatalog(this);
     final Sidebar sidebar;
     final Map<String, TopicNode> nodes = new LinkedHashMap<>();
-    private final SettingsService settingsService;
+    final SettingsService settingsService;
     private final WorkspaceService workspaces;
     private final WorkbenchState state;
     private final String modeLabel;
@@ -453,9 +453,9 @@ public final class MainWindow extends BorderPane {
         new WindowBar(stage, scene, (HBox) getTop(), titleDragArea, themeManager, windowSize);
     }
 
-    private void openSettingsDialog() {
+    void openSettingsDialog() {
         if (savingSettings) return;
-        SettingsDialog dialog = new SettingsDialog(settingsService.getSettings(), themeManager, scaledView::setZoom);
+        SettingsDialog dialog = new SettingsDialog(settingsService, themeManager, scaledView::setZoom);
         dialog.showAndWait().ifPresent(updated -> {
             savingSettings = true;
             tasks.run(() -> {

@@ -1,5 +1,6 @@
 package com.sprig.ui;
 
+import com.sprig.application.ChatStreamListener;
 import com.sprig.domain.*;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
@@ -27,6 +28,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
     private final Runnable unsubscribe;
     private final Runnable unsubscribeUsage;
     private final UsageBar usageBar = new UsageBar();
+    private final Runnable modelChanged = () -> Platform.runLater(this::refreshCapacity);
     private long usageRevision;
     private final PauseTransition frame = new PauseTransition(Duration.millis(55));
     private final AtomicBoolean queued = new AtomicBoolean();
@@ -50,6 +52,8 @@ final class ChatView extends BorderPane implements Workbench.Page {
         setCenter(reader);
         setBottom(new VBox(composer, usageBar));
         unsubscribeUsage = w.chat.subscribeUsage(key.workspace(), () -> Platform.runLater(this::refreshUsage));
+        w.settingsService.addListener(modelChanged);
+        refreshCapacity();
         refreshUsage();
         frame.setOnFinished(e -> refresh());
         unsubscribe = w.chat.subscribe(key.id(), this::schedule);
@@ -66,8 +70,13 @@ final class ChatView extends BorderPane implements Workbench.Page {
         frame.stop();
         unsubscribe.run();
         unsubscribeUsage.run();
+        w.settingsService.removeListener(modelChanged);
         reader.dispose();
         composer.dispose();
+    }
+
+    private void refreshCapacity() {
+        if (!disposed) usageBar.capacity(w.settingsService.effective(key.workspace()).contextWindowTokens());
     }
 
     private void refreshUsage() {
@@ -153,17 +162,25 @@ final class ChatView extends BorderPane implements Workbench.Page {
     }
 
     void send(String text) {
-        if (disposed || text.isBlank() || w.chat.isNodeBusy(key.id())) return;
+        send(text, w.settingsService.effective(key.workspace()), () -> {});
+    }
+
+    void send(String text, AppSettings settings, Runnable finished) {
+        if (disposed || text.isBlank() || w.chat.isNodeBusy(key.id())) {
+            finished.run();
+            return;
+        }
         composer.prepare(text);
         var refs = List.copyOf(draft.refs);
         composer.pending(true);
         w.bench.pin(key);
-        w.tasks.run(() -> w.chat.sendMessage(key.workspace(), key.id(), text, refs), id -> {
-            w.track(key);
+        w.tasks.run(() -> w.chat.sendMessage(key.workspace(), key.id(), text, refs, ChatStreamListener.NONE, settings), id -> {
+            finished.run();
+            if (!disposed) w.track(key);
             draft.refs.removeAll(refs);
-            summary.refresh();
+            if (!disposed) summary.refresh();
             if (draft.text.equals(text)) draft.text = "";
-            w.changed();
+            if (key.workspace().equals(w.workspace())) w.changed();
             if (disposed) {
                 for (var page : w.bench.pages()) {
                     if (page instanceof ChatView view && view.key.equals(key) && view.draft == draft) {
@@ -177,6 +194,7 @@ final class ChatView extends BorderPane implements Workbench.Page {
             forceBottom = true;
             refresh();
         }, error -> {
+            finished.run();
             if (!disposed) composer.pending(false);
             w.tasks.error(error);
         });
@@ -200,7 +218,11 @@ final class ChatView extends BorderPane implements Workbench.Page {
         if (action.equals("retry") && msg.status().isRetryable() && msg.requestId() != null) {
             if (!w.chat.isNodeBusy(key.id())) {
                 w.bench.pin(key);
-                w.tasks.run(() -> w.chat.retryRequest(key.workspace(), key.id(), msg.requestId()), ignored -> { w.track(key); refresh(); });
+                AppSettings settings = w.settingsService.effective(key.workspace());
+                w.tasks.run(() -> w.chat.retryRequest(key.workspace(), key.id(), msg.requestId(),
+                        ChatStreamListener.NONE, settings), ignored -> {
+                    if (!disposed) { w.track(key); refresh(); }
+                });
             }
             return;
         }
