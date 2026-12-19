@@ -37,9 +37,9 @@ flowchart TB
 ```text
 Sprig/
 ├── pom.xml                                # 单工程 Maven 构建（JDK 21 类路径）
-├── DECISIONS.md                           # 关键架构决策（D01–D06）
+├── DECISIONS.md                           # 关键架构决策（D01–D06；D07 已迁出）
 ├── AGENTS.md                              # 工程开发约定
-├── DOCUMENTATION.md                       # 项目文档管理规范
+├── DOCUMENTATION.md                       # 文档管理项目 Skill 的迁移入口
 ├── docs/_working/                         # 基线需求、技术选型与阶段计划
 └── src/
     ├── main/java/com/sprig/
@@ -115,6 +115,8 @@ Sprig/
 
 聊天与文档共用浅色、深色和六级彩虹标题。Windows 检测到 Microsoft YaHei UI 时，原生界面常规文字和阅读区常规中文优先使用该字体，否则使用随包提供的 Noto Sans SC。代码中的拉丁字符优先使用等宽字体，中文沿用阅读区字体。阅读区西文使用 Inter，中文标题使用 Noto Sans SC，一级至三级标题字重 600，四级至六级字重 500。字体授权见 [Inter](src/main/resources/reading/fonts/LICENSE-inter) 和 [Noto Sans SC](src/main/resources/reading/fonts/LICENSE-sc)。CommonMark 扩展支持 GFM 表格、删除线和任务列表，另支持行内高亮、代码块复制和语法高亮。文档图片相对当前文件解析，聊天图片相对工作区根目录解析，访问限制见 [D05](DECISIONS.md#d05--受限局部-webview-排版与原生交互)。支持行内公式 `$…$`、`\\(…\\)` 和独立公式 `$$…$$`、`\\[…\\]`。公式由 [KaTeX 0.19.1](src/main/resources/reading/katex/LICENSE) 离线排版，无法解析时保留源码。聊天与预览使用 [Twemoji 17.0.3](https://github.com/jdecked/twemoji/tree/v17.0.3)（Twitter 及其他贡献者，原始 72px PNG，[CC BY 4.0](src/main/resources/reading/twemoji/LICENSE-GRAPHICS)）。代码和编辑区保留原文。脚注、Obsidian 注释、Callout 专用样式与双列布局暂未实现。
 
+100% 下原生基础字号为 14.3px，阅读正文默认 16.5px；Windows 使用 Microsoft YaHei UI 且系统缩放为 125% 时，正文采用 17.5px，并随窗口切屏更新。正文栏最大宽度为 880px。原生控件随根字号重排，阅读区独立缩放，禁止整棵工作台使用几何变换缩放文字。
+
 ## 典型简例：跨节点取材与改写建枝
 
 1. 在话题 A 的消息末尾选择“从此处创建分支”。新话题历史为空，默认固定引用所选消息，不自动发送。解除固定后仍保留来源记录。
@@ -156,5 +158,6 @@ Sprig/
 
 - 关键设计决策：[DECISIONS.md](DECISIONS.md)
 - 工程开发规范：[AGENTS.md](AGENTS.md)
-- 文档管理规范：[DOCUMENTATION.md](DOCUMENTATION.md)
+- UI 设计规范：[sprig-ui-design 项目 Skill](../.agents/skills/sprig-ui-design/SKILL.md)
+- 文档管理规范：[sprig-documentation 项目 Skill](../.agents/skills/sprig-documentation/SKILL.md)
 - 首版基线需求与技术选型：[Sprig-v0.1-需求与实现计划.md](docs/_working/Sprig-v0.1-需求与实现计划.md)、[Sprig-v0.1-技术选型.md](docs/_working/Sprig-v0.1-技术选型.md)
