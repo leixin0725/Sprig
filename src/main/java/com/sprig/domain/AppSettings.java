@@ -8,14 +8,29 @@ public record AppSettings(
         String baseUrl,
         String modelId,
         String apiKey,
-        int contextWindowOverride
+        int contextWindowOverride,
+        Boolean visionCapable,
+        int maxToolRounds
 ) {
 
+    public static final int DEFAULT_MAX_TOOL_ROUNDS = 30;
+
     public AppSettings(ModelProviderPreset provider, String baseUrl, String modelId, String apiKey) {
-        this(provider, baseUrl, modelId, apiKey, 0);
+        this(provider, baseUrl, modelId, apiKey, 0, null, DEFAULT_MAX_TOOL_ROUNDS);
+    }
+
+    public AppSettings(ModelProviderPreset provider, String baseUrl, String modelId, String apiKey,
+                       int contextWindowOverride) {
+        this(provider, baseUrl, modelId, apiKey, contextWindowOverride, null, DEFAULT_MAX_TOOL_ROUNDS);
+    }
+
+    public AppSettings(ModelProviderPreset provider, String baseUrl, String modelId, String apiKey,
+                       int contextWindowOverride, Boolean visionCapable) {
+        this(provider, baseUrl, modelId, apiKey, contextWindowOverride, visionCapable, DEFAULT_MAX_TOOL_ROUNDS);
     }
 
     public AppSettings {
+        if (maxToolRounds < 1) throw new IllegalArgumentException("工具调用轮数上限必须为正整数");
         if (contextWindowOverride < 0) throw new IllegalArgumentException("上下文窗口不能为负数");
         provider = provider == null ? ModelProviderPreset.DEEPSEEK : provider;
         baseUrl = baseUrl == null ? "" : baseUrl.trim();
@@ -83,5 +98,33 @@ public record AppSettings(
 
     private String presetEnvVar() {
         return provider.fallbackEnvVar();
+    }
+
+    /**
+     * 本轮配置是否允许发送图片：显式开关优先；自动判断只覆盖常见视觉模型名称，未知模型保守视为不支持。
+     */
+    public boolean supportsVision() {
+        if (visionCapable != null) {
+            return visionCapable;
+        }
+        String model = effectiveModelId().toLowerCase(java.util.Locale.ROOT);
+        if (model.isBlank()) {
+            return false;
+        }
+        return switch (provider) {
+            case DEEPSEEK -> false;
+            case OPENAI -> model.startsWith("gpt-4o") || model.startsWith("gpt-4.1") || model.startsWith("gpt-5")
+                    || model.startsWith("o1") || model.startsWith("o3") || model.startsWith("o4")
+                    || model.startsWith("chatgpt-4o");
+            case QWEN -> model.contains("vl") || model.contains("omni") || model.contains("qvq");
+            case CUSTOM -> model.contains("vision") || model.contains("gpt-4o") || model.contains("gpt-4.1")
+                    || model.contains("gpt-5") || model.contains("omni") || model.contains("gemini")
+                    || model.contains("claude") || model.contains("-vl") || model.contains("vl-")
+                    || model.contains("qvq");
+        };
+    }
+
+    public AppSettings withVision(Boolean next) {
+        return new AppSettings(provider, baseUrl, modelId, apiKey, contextWindowOverride, next, maxToolRounds);
     }
 }

@@ -37,8 +37,9 @@ public final class SqliteReferenceRepository implements ReferenceRepository {
 
     static void insert(Connection conn, ContextReference reference) throws SQLException {
         String sql = """
-                INSERT INTO node_references(id, node_id, target_type, target_ref, display_label, created_at)
-                VALUES(?, ?, ?, ?, ?, ?)
+                INSERT INTO node_references(id, node_id, target_type, target_ref, display_label, created_at,
+                    source_location, excerpt, version_sha256, version_modified_ms, version_size_bytes)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, reference.id());
@@ -47,6 +48,11 @@ public final class SqliteReferenceRepository implements ReferenceRepository {
             stmt.setString(4, reference.targetRef());
             stmt.setString(5, reference.displayLabel());
             stmt.setString(6, reference.createdAt().toString());
+            stmt.setString(7, reference.sourceLocation());
+            stmt.setString(8, reference.excerpt());
+            stmt.setString(9, reference.versionSha256());
+            stmt.setLong(10, reference.versionModifiedMillis());
+            stmt.setLong(11, reference.versionSizeBytes());
             stmt.executeUpdate();
         }
     }
@@ -54,7 +60,8 @@ public final class SqliteReferenceRepository implements ReferenceRepository {
     @Override
     public List<ContextReference> findByNodeId(String nodeId) {
         String sql = """
-                SELECT id, node_id, target_type, target_ref, display_label, created_at
+                SELECT id, node_id, target_type, target_ref, display_label, created_at,
+                       source_location, excerpt, version_sha256, version_modified_ms, version_size_bytes
                 FROM node_references WHERE node_id = ? ORDER BY created_at ASC
                 """;
         List<ContextReference> list = new ArrayList<>();
@@ -70,7 +77,12 @@ public final class SqliteReferenceRepository implements ReferenceRepository {
                             rs.getString("target_ref"),
                             rs.getString("display_label"),
                             ReferenceScope.PINNED,
-                            Instant.parse(rs.getString("created_at"))));
+                            Instant.parse(rs.getString("created_at")),
+                            rs.getString("source_location"),
+                            rs.getString("excerpt"),
+                            rs.getString("version_sha256"),
+                            rs.getLong("version_modified_ms"),
+                            rs.getLong("version_size_bytes")));
                 }
             }
             return list;

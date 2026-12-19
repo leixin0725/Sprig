@@ -113,7 +113,7 @@ public final class SettingsService {
             throw new SprigException("模型名称不能为空");
         }
         return new AppSettings(next.provider(), effectiveUrl, next.effectiveModelId(),
-                next.apiKey(), next.contextWindowOverride());
+                next.apiKey(), next.contextWindowOverride(), next.visionCapable(), next.maxToolRounds());
     }
 
     public void addChangeListener(Consumer<AppSettings> listener) {

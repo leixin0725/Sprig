@@ -7,7 +7,9 @@ import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.ToolCallSummary;
 import com.sprig.domain.ChatMessage;
 import com.sprig.domain.ChatRequestRecord;
+import com.sprig.domain.ContextReference;
 import com.sprig.domain.MessageRole;
+import com.sprig.domain.ReferenceTargetType;
 import com.sprig.domain.RequestStatus;
 
 import java.sql.Connection;
@@ -99,44 +101,40 @@ public final class SqliteMessageRepository implements MessageRepository {
 
     @Override
     public List<String> fileSources(String nodeId) {
-        String sql = """
-                SELECT path FROM message_files JOIN chat_messages ON message_id = id
-                WHERE node_id = ? GROUP BY path ORDER BY MAX(seq) DESC, path
-                """;
-        try (var conn = databaseManager.openConnection(); var query = conn.prepareStatement(sql)) {
-            query.setString(1, nodeId);
-            List<String> result = new ArrayList<>();
-            try (var rows = query.executeQuery()) {
-                while (rows.next()) result.add(rows.getString(1));
-            }
-            return result;
+        try (Connection conn = databaseManager.openConnection()) {
+            return MessageSourceStore.fileSources(conn, nodeId);
         } catch (SQLException ex) {
             throw new SprigException("无法读取文件来源", ex);
         }
     }
 
-    private void recordFiles(Connection conn, ChatMessage user, List<String> paths) throws SQLException {
-        try (var insert = conn.prepareStatement("INSERT OR IGNORE INTO message_files VALUES (?, ?)")) {
-            for (String path : paths) {
-                insert.setString(1, user.id());
-                insert.setString(2, path);
-                insert.addBatch();
-            }
-            insert.executeBatch();
+    @Override
+    public List<com.sprig.domain.MessageFileSource> fileSourceDetails(String nodeId) {
+        try (Connection conn = databaseManager.openConnection()) {
+            return MessageSourceStore.fileSourceDetails(conn, nodeId);
+        } catch (SQLException ex) {
+            throw new SprigException("无法读取文件来源快照", ex);
         }
-        try (var pinned = conn.prepareStatement("""
-                INSERT OR IGNORE INTO message_files SELECT ?, target_ref FROM node_references
-                WHERE node_id = ? AND target_type = 'FILE'
-                """)) {
-            pinned.setString(1, user.id());
-            pinned.setString(2, user.nodeId());
-            pinned.executeUpdate();
-        }
+    }
+
+    @Override
+    public void createPendingTurnWithSources(ChatMessage user, ChatMessage assistant,
+                                             ChatRequestRecord request, List<ContextReference> references) {
+        List<String> paths = references == null ? List.of() : references.stream()
+                .filter(ref -> ref.targetType() == ReferenceTargetType.FILE)
+                .map(ContextReference::targetRef).distinct().toList();
+        createPendingTurnInternal(user, assistant, request, paths, references);
     }
 
     @Override
     public void createPendingTurn(ChatMessage userMessage, ChatMessage assistantPlaceholder,
                                   ChatRequestRecord requestRecord, List<String> files) {
+        createPendingTurnInternal(userMessage, assistantPlaceholder, requestRecord, files, null);
+    }
+
+    private void createPendingTurnInternal(ChatMessage userMessage, ChatMessage assistantPlaceholder,
+                                           ChatRequestRecord requestRecord, List<String> files,
+                                           List<ContextReference> references) {
         String nextSeqSql = "SELECT COALESCE(MAX(seq), 0) FROM chat_messages WHERE node_id = ?";
         String insertMsg = """
                 INSERT INTO chat_messages(id, node_id, request_id, role, content, status, error_message, seq, created_at)
@@ -163,7 +161,7 @@ public final class SqliteMessageRepository implements MessageRepository {
                     bindMessage(msgStmt, assistantPlaceholder, baseSeq + 2);
                     msgStmt.executeUpdate();
                 }
-                recordFiles(conn, userMessage, files);
+                MessageSourceStore.recordFiles(conn, userMessage, files, references);
                 try (PreparedStatement reqStmt = conn.prepareStatement(insertReq)) {
                     reqStmt.setString(1, requestRecord.id());
                     reqStmt.setString(2, requestRecord.workspaceId());
@@ -323,6 +321,7 @@ public final class SqliteMessageRepository implements MessageRepository {
                         copy.setString(2, msg.id());
                         copy.executeUpdate();
                     }
+                    MessageSourceStore.copyMetadata(conn, cloned.id(), msg.id());
                 }
                 conn.commit();
             } catch (SQLException ex) {

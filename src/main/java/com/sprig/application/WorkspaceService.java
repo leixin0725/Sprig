@@ -1,6 +1,7 @@
 package com.sprig.application;
 
 import com.sprig.domain.ContextReference;
+import com.sprig.domain.document.SourceDetail;
 import com.sprig.domain.ReferenceScope;
 import com.sprig.domain.ReferenceTargetType;
 import com.sprig.domain.TopicNode;
@@ -27,14 +28,24 @@ public final class WorkspaceService {
     private final WorkspaceRepository workspaceRepository;
     private final NodeRepository nodeRepository;
     private final WorkspaceStorage workspaceStorage;
+    private final DocumentService documents;
 
     public WorkspaceService(
             WorkspaceRepository workspaceRepository,
             NodeRepository nodeRepository,
             WorkspaceStorage workspaceStorage) {
+        this(workspaceRepository, nodeRepository, workspaceStorage, null);
+    }
+
+    public WorkspaceService(
+            WorkspaceRepository workspaceRepository,
+            NodeRepository nodeRepository,
+            WorkspaceStorage workspaceStorage,
+            DocumentService documents) {
         this.workspaceRepository = Objects.requireNonNull(workspaceRepository, "workspaceRepository must not null");
         this.nodeRepository = Objects.requireNonNull(nodeRepository, "nodeRepository must not null");
         this.workspaceStorage = Objects.requireNonNull(workspaceStorage, "workspaceStorage must not null");
+        this.documents = documents;
     }
 
     private static String normalizeName(String rawName) {
@@ -67,6 +78,9 @@ public final class WorkspaceService {
         }
         workspaceRepository.delete(id);
         workspaceStorage.deleteWorkspaceDirectoryQuietly(ws.rootRelativePath());
+        if (documents != null) {
+            documents.invalidateWorkspace(id);
+        }
         return java.nio.file.Files.notExists(workspaceStorage.resolveWorkspaceRoot(ws.rootRelativePath()));
     }
 
@@ -83,7 +97,7 @@ public final class WorkspaceService {
 
     public FirstMessage prepareFirstMessage(List<Path> paths, WorkspaceFileService files) {
         List<Path> sources = paths.stream().map(Path::toAbsolutePath).map(Path::normalize).distinct().toList();
-        sources.forEach(WorkspaceFileService::readImportSource);
+        sources.forEach(files::validateImportSource);
         String rootId = "node-" + UUID.randomUUID();
         Workspace workspace = createNextWorkspace(rootId);
         List<ContextReference> references = new ArrayList<>();
@@ -91,8 +105,21 @@ public final class WorkspaceService {
         for (Path source : sources) {
             try {
                 WorkspaceFileService.WorkspaceFileEntry entry = files.importFile(workspace.id(), "files", source);
-                references.add(new ContextReference("tmp-" + UUID.randomUUID(), rootId, ReferenceTargetType.FILE,
-                        entry.relativePath(), entry.name(), ReferenceScope.TEMPORARY, Instant.now()));
+                SourceDetail detail = null;
+                if (!entry.editableText() && documents != null) {
+                    try {
+                        detail = documents.sourceDetail(workspace.id(), entry.relativePath());
+                    } catch (RuntimeException ignored) {
+                        // 来源快照只是引用展示与过期提示的增强，读取失败不让已成功的导入失败。
+                    }
+                }
+                references.add(detail == null
+                        ? new ContextReference("tmp-" + UUID.randomUUID(), rootId, ReferenceTargetType.FILE,
+                                entry.relativePath(), entry.name(), ReferenceScope.TEMPORARY, Instant.now())
+                        : new ContextReference("tmp-" + UUID.randomUUID(), rootId, ReferenceTargetType.FILE,
+                                entry.relativePath(), entry.name(), ReferenceScope.TEMPORARY, Instant.now(),
+                                detail.location(), detail.excerpt(), detail.version().sha256(),
+                                detail.version().modifiedMillis(), detail.version().sizeBytes(), workspace.id()));
             } catch (RuntimeException ex) {
                 failures.add(source.getFileName() + "（" + ex.getMessage() + "）");
             }

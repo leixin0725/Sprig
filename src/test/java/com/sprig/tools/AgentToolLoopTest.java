@@ -7,6 +7,7 @@ import com.sprig.application.TopicTreeService;
 import com.sprig.application.WorkspaceFileService;
 import com.sprig.application.WorkspaceSearchService;
 import com.sprig.application.WorkspaceService;
+import com.sprig.domain.AppSettings;
 import com.sprig.domain.BranchSuggestion;
 import com.sprig.domain.RequestStatus;
 import com.sprig.domain.ToolCallSummary;
@@ -194,9 +195,12 @@ class AgentToolLoopTest {
         WorkspaceSearchService searchService = new WorkspaceSearchService(db, nodeRepo, fileService);
         AgentToolRegistry registry = new AgentToolRegistry(fileService, searchService, nodeRepo, msgRepo);
 
+        AtomicInteger rounds = new AtomicInteger();
+        AtomicReference<String> reason = new AtomicReference<>();
         StreamingChatModel infiniteToolModel = new StreamingChatModel() {
             @Override
             public void chat(ChatRequest request, StreamingChatResponseHandler handler) {
+                rounds.incrementAndGet();
                 ToolExecutionRequest req = ToolExecutionRequest.builder()
                         .id("call_loop")
                         .name("list_workspace_files")
@@ -209,7 +213,9 @@ class AgentToolLoopTest {
             }
         };
 
-        ModelClient client = new LangChain4jModelClient("http://localhost", "fake", Duration.ofSeconds(5), infiniteToolModel);
+        AppSettings defaults = AppSettings.defaults();
+        ModelClient client = new LangChain4jModelClient(() -> new AppSettings(defaults.provider(), "", "", "",
+                0, null, 8), Duration.ofSeconds(5), infiniteToolModel);
         CountDownLatch done = new CountDownLatch(1);
         AtomicReference<RequestStatus> finalStatus = new AtomicReference<>();
 
@@ -221,6 +227,7 @@ class AgentToolLoopTest {
 
                 @Override
                 public void onTerminal(String workspaceId, String nodeId, String requestId, RequestStatus status, String finalText, String errorMessage) {
+                    reason.set(errorMessage);
                     finalStatus.set(status);
                     done.countDown();
                 }
@@ -233,6 +240,8 @@ class AgentToolLoopTest {
 
             assertTrue(done.await(3, TimeUnit.SECONDS));
             assertEquals(RequestStatus.TRUNCATED, finalStatus.get());
+            assertEquals(8, rounds.get());
+            assertTrue(reason.get().contains("8 轮"));
         }
     }
 }

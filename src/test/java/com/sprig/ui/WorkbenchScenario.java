@@ -11,6 +11,7 @@ import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.web.WebView;
@@ -89,6 +90,7 @@ public final class WorkbenchScenario {
                 assertEquals(3, w.bench.layout.groups().size());
                 assertFalse(w.sidebar.shown());
                 assertEquals(AppTheme.DARK, w.themeManager.currentTheme());
+                assertEquals(14, ctx.settingsService().getSettings().maxToolRounds());
                 assertEquals(110, ctx.settingsService().appearance().zoomPercent());
                 assertEquals("#2F5D8C", ctx.settingsService().appearance().accentLight());
                 assertEquals("#E0A458", ctx.settingsService().appearance().accentDark());
@@ -169,7 +171,11 @@ public final class WorkbenchScenario {
         for (int zoom : new int[]{80, 90, 125, 150}) {
             chooseTheme(AppTheme.LIGHT, zoom, ButtonType.CANCEL);
             waitFor(() -> w.themeManager.currentTheme() == AppTheme.DARK);
-            fx(() -> { assertZoom(110); return null; });
+            fx(() -> {
+                assertZoom(110);
+                assertEquals(14, ctx.settingsService().getSettings().maxToolRounds());
+                return null;
+            });
         }
         fx(() -> {
             assertTheme(AppTheme.DARK);
@@ -193,6 +199,9 @@ public final class WorkbenchScenario {
                         .map(window -> window.getScene().getRoot()).filter(DialogPane.class::isInstance)
                         .map(DialogPane.class::cast).findFirst().orElseThrow();
                 try {
+                    TextField rounds = (TextField) dialog.lookup("#txtToolRounds");
+                    assertEquals(Integer.toString(ctx.settingsService().getSettings().maxToolRounds()), rounds.getText());
+                    rounds.setText(exit == ButtonType.OK ? "14" : "9");
                     selectTheme(dialog, theme);
                     selectZoom(dialog, zoom);
                     assertZoom(zoom);
@@ -615,7 +624,8 @@ public final class WorkbenchScenario {
             var themes = new ThemeManager(ctx.settingsService().appearance());
             w = new MainWindow(ctx.workspaceService(), ctx.topicTreeService(), ctx.fileService(),
                     ctx.referenceService(), ctx.chatService(), ctx.settingsService(), themes, ctx.modeLabel(),
-                    new WorkbenchState(ctx.workbench()));
+                    new WorkbenchState(ctx.workbench()),
+                    ctx.documentService(), ctx.externalOpenService(), ctx.sourceReferenceService());
             stage = new Stage();
             stage.initStyle(javafx.stage.StageStyle.UNDECORATED);
             Scene scene = new Scene(w.scaledView(), 1080, 690);

@@ -5,5 +5,5 @@
     --mark:rgba(213,118,63,.4); --inset:#212121; --stripe:#212121;
     --code:#C2C0B6; --line:#3C3C3C; --quote:#999999; --bar:#555555;
     --red:#D04255; --orange:#D5763F; --yellow:#E5B567;
-    --green:#A8C373; --blue:#6C99BB; --purple:#9E86C8; --done:#999999;
+    --green:#A8C373; --blue:#6C99BB; --purple:#9E86C8; --done:#999999; --warning:#E5B567;
 }

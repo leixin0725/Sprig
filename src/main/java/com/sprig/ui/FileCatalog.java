@@ -34,7 +34,12 @@ final class FileCatalog {
             if (revision != generation || !ws.equals(w.workspace())) return;
             entries = List.copyOf(list);
             w.filesPanel.display(entries.stream().filter(f -> f.relativePath().startsWith("files/")).toList());
-            for (var page : w.bench.pages()) if (page instanceof ChatView chat) chat.refreshSummary();
+            for (var page : w.bench.pages()) {
+                if (page instanceof ChatView chat) {
+                    chat.refreshSummary();
+                    chat.refreshSourceState();
+                }
+            }
         });
     }
 }

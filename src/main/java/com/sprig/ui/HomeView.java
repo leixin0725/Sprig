@@ -23,6 +23,7 @@ final class HomeView extends ScrollPane {
     private final MainWindow window;
     private final WorkspaceService workspaces;
     private final MessageInput editor;
+    private final Label pdfNotice = FilePresentation.pdfNotice();
     private final Set<Path> attachments = new LinkedHashSet<>();
     private final VBox rows = new VBox(4);
     private final Button retry = new Button("重新打开");
@@ -43,7 +44,8 @@ final class HomeView extends ScrollPane {
         this.window = window;
         this.workspaces = workspaces;
         editor = new MessageInput(window, null, "输入消息，Ctrl+Enter 发送", this::submit,
-                Icons.button("paperclip", "添加文本文件", this::chooseFiles));
+                Icons.button("paperclip", "添加文件", this::chooseFiles));
+        FileTransfer.installAttachments(editor, files -> files.forEach(file -> attach(file.toPath())));
         Label title = new Label("今天想聊点什么？");
         title.getStyleClass().add("home-title");
         Label recent = new Label("最近工作区");
@@ -146,8 +148,17 @@ final class HomeView extends ScrollPane {
         chip.getChildren().add(Icons.button("x", "移除附件", () -> {
             attachments.remove(path);
             editor.chips.getChildren().remove(chip);
+            refreshPdfNotice();
         }));
         editor.chips.getChildren().add(chip);
+        refreshPdfNotice();
+    }
+
+    private void refreshPdfNotice() {
+        editor.chips.getChildren().remove(pdfNotice);
+        if (attachments.stream().anyMatch(p -> p.toString().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf"))) {
+            editor.chips.getChildren().add(pdfNotice);
+        }
     }
 
     private void submit(String text) {
